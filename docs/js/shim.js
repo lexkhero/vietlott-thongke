@@ -1,23 +1,26 @@
 /* Bản mobile (chạy tĩnh, không cần máy chủ): thay thế các lời gọi /api/... của giao diện
- * bằng tính toán ngay trên điện thoại. Dữ liệu các kỳ quay lấy từ file JSON trong thư mục data/. */
+ * bằng tính toán ngay trên điện thoại. Dữ liệu các kỳ quay lấy từ file JSON trong thư mục data/.
+ *
+ * File này chạy ở HAI nơi:
+ *  - Trong js/worker.js (build.js ghép engine.js + file này, đặt sẵn biến VL_NEN): tính ở luồng nền để giao diện không khựng.
+ *  - Trên trang: nhận lời gọi $.ajax('/api/...') rồi chuyển sang luồng nền. Máy không mở được luồng nền, hoặc luồng nền
+ *    lỗi giữa chừng, thì tự tính ngay trên trang như trước nên mọi chức năng vẫn chạy. */
 (function ($) {
   'use strict';
+  var NEN = typeof VL_NEN !== 'undefined';
   var VL = window.VL;
+  // Trong luồng nền, đường dẫn tương đối tính từ js/worker.js nên phải lùi ra một cấp
+  var DATA = NEN ? new URL('../data/', self.location.href).href : 'data/';
   var gamesInfo = null, cross = null, sig = '', gamesP = null;
   var rowsByGame = {}, memo = {}, insightByGame = {};
 
   function fetchJson(name) {
-    return fetch('data/' + name + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+    return fetch(DATA + name + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
-    });
+    }).catch(function () { throw httpError(0, 'Không tải được dữ liệu.'); });
   }
   function clone(x) { return JSON.parse(JSON.stringify(x)); } // cùng dạng dữ liệu như máy chủ trả về
-  function reject(status, msg) {
-    var d = $.Deferred();
-    d.reject({ status: status, responseJSON: { error: msg } });
-    return d.promise();
-  }
   function httpError(status, msg) { return Object.assign(new Error(msg), { status: status }); }
 
   // Tải danh sách loại + tóm tắt; nếu có kỳ mới thì bỏ bộ nhớ đệm để tải lại dữ liệu từng loại.
@@ -255,40 +258,89 @@
     }
   };
 
-  function handle(opts) {
-    var u = new URL(opts.url, location.href), q = u.searchParams;
-    var method = String(opts.method || opts.type || 'GET').toUpperCase();
-    var path = '/api/' + u.pathname.split('/api/').pop();
-    var d = $.Deferred();
-    var done = function (v) { d.resolve(clone(v)); };
-    var bad = function (e) { d.reject({ status: e.status || 500, responseJSON: { error: e.message || String(e) } }); };
+  // Trả lời một lời gọi /api/... (dùng chung cho luồng nền và trên trang). Lỗi luôn có .status: 0 = không tải được dữ liệu.
+  function answer(url, method) {
+    var u = new URL(url, location.href), q = u.searchParams, path = '/api/' + u.pathname.split('/api/').pop();
+    if (path === '/api/games' && method === 'GET') {
+      return games(true).catch(function () { throw httpError(0, 'Không tải được dữ liệu.'); });
+    }
+    if (path === '/api/update' && method === 'POST') {
+      var before = {};
+      (gamesInfo || []).forEach(function (g) { before[g.code] = g.draws; });
+      return games(true).then(function (list) {
+        var out = {};
+        list.forEach(function (g) { out[g.code] = { fetched: Math.max(0, g.draws - (before[g.code] || g.draws)) }; });
+        return { ok: true, result: out, log: [] };
+      }, function () { throw httpError(0, 'không tải được dữ liệu mới, hãy kiểm tra mạng.'); });
+    }
+    if (path === '/api/crosscheck' && method === 'POST') {
+      return games(true).then(function () {
+        if (cross) return cross;
+        throw httpError(400, 'Đối chiếu nguồn chỉ chạy được trên máy tính.');
+      }, function () { throw httpError(0, 'không tải được dữ liệu.'); });
+    }
+    if (method === 'GET' && ROUTES[path]) {
+      return games(false).then(function () { return ROUTES[path](q); }).catch(function (e) {
+        throw e && e.status ? e : httpError(e && e.status === 0 ? 0 : 500, (e && e.message) || 'Lỗi');
+      });
+    }
+    return Promise.reject(httpError(404, 'Không có API này'));
+  }
 
-    setTimeout(function () {
-      try {
-        if (path === '/api/games' && method === 'GET') {
-          games(true).then(done, function () { bad(httpError(0, 'Không tải được dữ liệu.')); });
-        } else if (path === '/api/update' && method === 'POST') {
-          var before = {};
-          (gamesInfo || []).forEach(function (g) { before[g.code] = g.draws; });
-          games(true).then(function (list) {
-            var out = {};
-            list.forEach(function (g) { out[g.code] = { fetched: Math.max(0, g.draws - (before[g.code] || g.draws)) }; });
-            done({ ok: true, result: out, log: [] });
-          }, function () { bad(httpError(0, 'không tải được dữ liệu mới, hãy kiểm tra mạng.')); });
-        } else if (path === '/api/crosscheck' && method === 'POST') {
-          games(true).then(function () {
-            if (cross) done(cross); else bad(httpError(400, 'Đối chiếu nguồn chỉ chạy được trên máy tính.'));
-          }, function () { bad(httpError(0, 'không tải được dữ liệu.')); });
-        } else if (method === 'GET' && ROUTES[path]) {
-          games(false).then(function () {
-            return new Promise(function (ok) { setTimeout(ok, 15); }).then(function () { return ROUTES[path](q); });
-          }).then(done, function (e) { bad(e && e.status ? e : httpError(e && e.status === 0 ? 0 : 500, (e && e.message) || 'Lỗi')); });
-        } else {
-          bad(httpError(404, 'Không có API này'));
-        }
-      } catch (e) { bad(e); }
-    }, 0);
-    return d.promise();
+  /* ------------------------------------------------------------ phần chạy trong luồng nền */
+  if (NEN) {
+    self.onmessage = function (ev) {
+      var m = ev.data;
+      answer(m.url, m.method).then(function (v) {
+        self.postMessage({ id: m.id, ok: true, json: JSON.stringify(v) });
+      }, function (e) {
+        self.postMessage({ id: m.id, ok: false, status: e.status || 0, error: e.message || String(e) });
+      });
+    };
+    self.postMessage({ ready: true });
+    return;
+  }
+
+  /* ------------------------------------------------------------ phần chạy trên trang */
+  var nen = null, cho = {}, dem = 0; // luồng nền (null: tính ngay trên trang), các lời gọi đang chờ, số thứ tự
+  function boNen() { // luồng nền hỏng: tính lại trên trang mọi lời gọi đang chờ
+    if (!nen) return;
+    try { nen.terminate(); } catch (e) { /* bỏ qua */ }
+    nen = null;
+    var ds = cho; cho = {};
+    Object.keys(ds).forEach(function (id) { tinhTaiCho(ds[id]); });
+  }
+  try {
+    if (typeof Worker !== 'undefined') {
+      nen = new Worker('js/worker.js');
+      var hen = setTimeout(boNen, 6000); // không thấy tín hiệu sẵn sàng thì coi như máy không chạy được
+      nen.onmessage = function (ev) {
+        var m = ev.data;
+        if (m.ready) { clearTimeout(hen); return; }
+        var c = cho[m.id]; if (!c) return;
+        delete cho[m.id];
+        if (m.ok) c.d.resolve(JSON.parse(m.json));
+        else if (m.status === 0) tinhTaiCho(c); // mất mạng: thử lại trên trang, nơi luôn dùng được dữ liệu đã lưu
+        else c.d.reject({ status: m.status, responseJSON: { error: m.error } });
+      };
+      nen.onerror = function (e) { if (e && e.preventDefault) e.preventDefault(); clearTimeout(hen); boNen(); };
+    }
+  } catch (e) { nen = null; }
+
+  function tinhTaiCho(c) {
+    setTimeout(function () { // nhường một nhịp cho trang vẽ khung chờ
+      answer(c.url, c.method).then(function (v) { c.d.resolve(clone(v)); }, function (e) {
+        c.d.reject({ status: e.status == null ? 500 : e.status, responseJSON: { error: e.message || String(e) } });
+      });
+    }, 15);
+  }
+  function handle(opts) {
+    var c = { url: String(opts.url), method: String(opts.method || opts.type || 'GET').toUpperCase(), d: $.Deferred() };
+    if (nen) {
+      var id = ++dem; cho[id] = c; nen.postMessage({ id: id, url: new URL(c.url, location.href).href, method: c.method });
+      setTimeout(function () { if (cho[id]) boNen(); }, 25000); // iPhone có thể tắt luồng nền khi ứng dụng nằm nền lâu: chờ mãi không trả lời thì tính trên trang
+    } else tinhTaiCho(c);
+    return c.d.promise();
   }
 
   var realAjax = $.ajax;
@@ -297,4 +349,4 @@
     if (opts && /(^|\/)api\//.test(String(opts.url).split('?')[0])) return handle(opts);
     return realAjax.apply(this, arguments);
   };
-})(jQuery);
+})(typeof jQuery === 'undefined' ? null : jQuery);

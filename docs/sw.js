@@ -1,11 +1,12 @@
 /* Service worker: giao diện lưu sẵn để mở nhanh/offline; dữ liệu (data/) luôn thử mạng trước. */
-const VERSION = '78f6d4bcaa';
+const VERSION = '4485bf458d';
 const SHELL = 'vl-shell-' + VERSION;
 const DATA = 'vl-data';
-const FILES = ["./","./index.html","./css/style.css","./lib/jquery/dist/jquery.min.js","./js/engine.js","./js/shim.js","./js/web/app.js","./js/web/sections.js","./js/web/terms.js","./manifest.webmanifest","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png"];
+const FILES = ["./","./index.html","./css/style.css","./css/thanh-phan.css","./lib/jquery/dist/jquery.min.js","./js/engine.js","./js/shim.js","./js/worker.js","./js/thanh-phan.js","./js/web/long-cau.js","./js/web/hieu-ung.js","./js/web/app.js","./js/web/sections.js","./js/web/terms.js","./manifest.webmanifest","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png"];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' bỏ qua bộ nhớ đệm của trình duyệt (GitHub Pages cho giữ 10 phút): không để bản mới bị trộn file cũ
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
