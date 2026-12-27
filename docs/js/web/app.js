@@ -403,13 +403,16 @@
       }).join('') + '</div><p class="stage-odds"></p>');
     }
     $i.find('.stage-meta').html('<b>Kỳ #' + pad5(d.no) + '</b><span>' + weekday(d.date) + ', ' + fdate(d.date) + '</span>' + (slot ? '<span class="chip">' + esc(slot) + '</span>' : ''));
+    var dai = false; // từ 100 tỷ trở lên: thu nhỏ đều cả hai ô để "tỷ đồng" không rớt xuống dòng
     $i.find('.sp-the').each(function (k) {
       var p = prizes[tiers[k]], w = toInt(p[2]), mp = moneyParts(toInt(p[3]));
       $(this).find('.p-name').text(p[0]);
       CMS.SoLieuLan.Dat($(this).find('.p-val > span')[0], mp[0]);
       $(this).find('.p-val small').text(mp[1]);
+      if (mp[0].length > 4) dai = true;
       $(this).find('.p-win').toggleClass('won', !!w).text(w ? fi(w) + ' vé trúng' + (w > 1 ? ', mỗi vé nhận số tiền trên' : '') : 'Chưa có người trúng, cộng dồn sang kỳ sau');
     });
+    $i.find('.stage-prizes').toggleClass('dai', dai && tiers.length > 1);
     $i.find('.stage-odds').html('Cơ hội trúng giải cao nhất: 1 trên ' + fi(S.stats ? S.stats.game.jackpotOdds : 0) + ' vé ' + qm('co-hoi', 'Cơ hội 1 trên N') + (bonus.length ? '. Quả vàng là ' + term('so-dac-biet', 'số đặc biệt') : '') + '.');
     // kỳ quay tiếp theo
     var at = drawAt(g, 1), wait = waitingDraw(g), est = tiers.length ? estimateJackpot(tiers[0]) : null, $n = $('#stage-next').prop('hidden', !at);

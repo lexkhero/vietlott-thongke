@@ -14,11 +14,19 @@
   var gamesInfo = null, cross = null, sig = '', gamesP = null;
   var rowsByGame = {}, memo = {}, insightByGame = {};
 
+  // Luôn thử mạng trước; mất mạng thì đọc bản đã lưu trên máy. Service worker cũng lưu vào cùng kho này, nhưng ở lần mở đầu tiên
+  // nó chưa kịp quản trang, và không chắc trình duyệt nào cũng cho nó đón lời gọi từ luồng nền, nên lưu luôn tại đây.
+  function kho() { try { return typeof caches === 'undefined' ? Promise.reject(new Error('không có kho')) : caches.open('vl-data'); } catch (e) { return Promise.reject(e); } }
   function fetchJson(name) {
     return fetch(DATA + name + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
+      var ban = r.clone();
+      kho().then(function (c) { return c.put(DATA + name, ban); }).catch(function () { /* máy không cho lưu: vẫn dùng được khi có mạng */ });
       return r.json();
-    }).catch(function () { throw httpError(0, 'Không tải được dữ liệu.'); });
+    }).catch(function () {
+      return kho().then(function (c) { return c.match(DATA + name); }).then(function (r) { if (!r) throw new Error('chưa lưu'); return r.json(); })
+        .catch(function () { throw httpError(0, 'Không tải được dữ liệu.'); });
+    });
   }
   function clone(x) { return JSON.parse(JSON.stringify(x)); } // cùng dạng dữ liệu như máy chủ trả về
   function httpError(status, msg) { return Object.assign(new Error(msg), { status: status }); }
