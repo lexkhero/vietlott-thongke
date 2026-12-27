@@ -54,7 +54,8 @@ window.VLTERMS = {
       ex: 'Nếu ứng dụng ghi "hòa vốn khi Độc Đắc khoảng 37 tỷ" mà Độc Đắc đang là 14 tỷ thì tính trung bình, mỗi vé vẫn lỗ.' },
     { id: 'chia-giai', group: 'tien', name: 'Kỳ chia giải (Lotto 5/35)',
       text: '<p>Khi giải Độc Đắc vượt 12 tỷ đồng mà chưa có người trúng, kỳ quay 21h của ngày kế tiếp là kỳ chia giải. Nếu kỳ đó vẫn không ai trúng Độc Đắc thì toàn bộ tiền Độc Đắc được chia xuống các giải thấp hơn: giải Nhất nhận 1/3; các giải Nhì, Ba, Tư, Năm mỗi giải nhận 1/6.</p>' +
-        '<p>Vì vậy ở kỳ chia giải, trung bình một vé nhận lại cao hơn hẳn kỳ thường. Nhưng phần lớn giá trị vẫn nằm ở các giải rất khó trúng, nên đa số người mua ít vé vẫn lỗ.</p>' },
+        '<p>Vì vậy ở kỳ chia giải, trung bình một vé nhận lại cao hơn hẳn kỳ thường. Bộ số ít người chọn cũng có lợi rõ hơn ở kỳ này, vì phần chia ở các giải Nhất đến Năm đều tùy số người cùng trúng.</p>' +
+        '<p>Nhưng phần lớn giá trị vẫn nằm ở các giải rất khó trúng, nên đa số người mua ít vé vẫn lỗ.</p>' },
     { id: 'chia-jackpot', group: 'tien', name: 'Nhiều người cùng trúng thì chia giải',
       text: '<p>Giải Độc Đắc và Jackpot là một khoản tiền chung: có 2 vé cùng trúng thì mỗi vé nhận một nửa. Chọn những số ít người chọn không làm bạn dễ trúng hơn, nhưng nếu trúng thì ít phải chia.</p>' },
     { id: 'thue', group: 'tien', name: 'Thuế khi trúng thưởng',
@@ -63,8 +64,12 @@ window.VLTERMS = {
     { id: 'thu-ve', group: 'tien', name: 'Thu về trên mỗi 100.000đ',
       text: '<p>Cách ứng dụng nói về lãi lỗ: bỏ ra 100.000đ mua vé thì tổng tiền trúng là bao nhiêu. Dưới 100.000đ là lỗ, trên 100.000đ là lãi.</p>',
       ex: 'Thu về 14.000đ nghĩa là bỏ 100.000đ mua vé, trúng tổng cộng 14.000đ, lỗ 86.000đ.' },
-    { id: 'uoc-tinh', group: 'tien', name: 'Số ước tính (có dấu ≈)',
-      text: '<p>Vietlott không công bố trước giá trị giải cao nhất của kỳ sắp quay và số vé bán ra. Ứng dụng suy ra từ các kỳ gần nhất: giải kỳ tới từ mức tăng thường thấy giữa hai kỳ, số vé bán ra từ số người trúng giải nhỏ nhất. Các số có dấu ≈ là số ước tính, có thể lệch so với số chính thức.</p>' },
+    { id: 'uoc-tinh', group: 'tien', name: 'Số dự báo (có dấu ≈)',
+      text: '<p>Vietlott không công bố trước giá trị giải cao nhất của kỳ sắp quay. Ứng dụng tự tính: dự báo số vé sẽ bán ra từ sức mua các kỳ gần đây, rồi cộng phần tiền bán vé được trích vào giải theo đúng quy tắc của Vietlott.</p>' +
+        '<p>Thử trên các kỳ đã qua, số dự báo thường chỉ lệch vài trăm triệu đồng với giải hàng chục, hàng trăm tỷ. Kết quả thử nằm ở đầu mục Kiểm chứng.</p>' },
+    { id: 'so-ve', group: 'tien', name: 'Số vé bán ra tính thế nào',
+      text: '<p>Vietlott không đăng số vé bán ra, nhưng tính ngược được từ bảng giải. 55% tiền bán vé dành để trả thưởng: trả các giải cố định trước, phần còn lại cộng vào giải tích lũy. Sau mỗi lần có người trúng, một phần tiền được giữ lại vài kỳ để bù mức khởi điểm của giải.</p>' +
+        '<p>Cách tính này kiểm được: tiền bán vé phải chia hết cho 10.000đ. Ở mọi kỳ của cả ba loại, kết quả đều ra đúng số nguyên vé, nên con số là chính xác chứ không phải ước lượng.</p>' },
 
     /* ------------------------------------------------ kiểm tra độ ngẫu nhiên */
     { id: 'kiem-tra', group: 'kiem-tra', name: 'Phép kiểm tra độ ngẫu nhiên',
@@ -100,10 +105,10 @@ window.VLTERMS = {
         '<p><b>Điểm không phải là khả năng trúng.</b> Mọi bộ số đều có cùng cơ hội trúng, dù điểm cao hay thấp.</p>' },
     { id: 'do-phu', group: 'chon-so', name: 'Phủ rộng và vé trùng nhau',
       text: '<p>Khi mua nhiều vé: phủ rộng nghĩa là các vé dùng nhiều số khác nhau, ít trùng nhau. Khi đó kỳ nào cũng dễ có ít nhất một vé trúng giải nhỏ hơn. Ngược lại, các vé giống nhau nhiều thì hiếm khi trúng, nhưng khi trúng thì nhiều vé cùng trúng.</p>' +
-        '<p>Cách nào thì tổng tiền thưởng tính trung bình cũng như nhau, và cơ hội giải cao nhất cũng như nhau.</p>' },
+        '<p>Cơ hội trúng giải cao nhất như nhau với mọi cách. Số tiền nhận lại trung bình chỉ khác chút ít, tùy vé đông hay vắng người chọn.</p>' },
     { id: 'ua-chuong', group: 'chon-so', name: 'Số được nhiều người chọn',
-      text: '<p>Người chơi không chọn đều các số: số nhỏ (ngày sinh), số đẹp thường được chọn nhiều hơn. Ứng dụng ước lượng điều này từ số người trúng thật của từng kỳ.</p>' +
-        '<p>×1,00 là mức trung bình. ×1,20 là được chọn nhiều hơn mức trung bình 20%; ×0,80 là ít hơn 20%. Chọn số ít người chọn không tăng cơ hội trúng, chỉ giúp ít phải chia giải lớn nếu trúng.</p>' },
+      text: '<p>Người chơi không chọn đều các số: số 7, 8, 9, 12, 19 và ngày sinh hay được chọn; số lớn và số 1 thì ít. Họ cũng né số vừa ra kỳ trước và né hai số liền nhau. Ứng dụng đo điều này bằng cách so số vé trúng thật với số vé bán ra của từng kỳ.</p>' +
+        '<p>100% (hoặc ×1,00) là mức trung bình; 60% là ít người chọn hơn hẳn. Chọn bộ ít người chọn <b>không tăng cơ hội trúng</b>, chỉ giúp ít phải chia khi trúng giải lớn, và được chia nhiều hơn ở kỳ chia giải của Lotto 5/35.</p>' },
 
     /* ------------------------------------------------ số liệu kỹ thuật */
     { id: 'p', group: 'ky-thuat', name: 'p, p hiệu chỉnh, q',

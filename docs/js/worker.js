@@ -1,6 +1,6 @@
 /* Sinh tự động bởi mobile/build.js: engine.js + shim.js chạy ở luồng nền - không sửa tay. */
 var VL_NEN = true; self.window = self;
-/* Sinh tự động bởi mobile/build.js từ js/tool/{rules,stats,mathx,ticket,prob,explore,popular,portfolio,strategy}.js - không sửa tay. */
+/* Sinh tự động bởi mobile/build.js từ js/tool/{rules,stats,mathx,ticket,fund,prob,explore,popular,portfolio,strategy}.js - không sửa tay. */
 (function () {
   'use strict';
   var defs = {
@@ -27,6 +27,12 @@ var VL_NEN = true; self.window = self;
  *   rolldown : (Lotto 5/35) Độc Đắc vượt `over` mà chưa ai trúng thì kỳ quay `time` của NGÀY KẾ TIẾP là kỳ chia giải:
  *              nếu kỳ đó vẫn không ai trúng Độc Đắc, toàn bộ giá trị Độc Đắc chia cho các hạng có `roll`
  *              (hạng nào không có người trúng thì phần của hạng đó chia đều cho các hạng còn lại).
+ *   fund     : cách trích quỹ giải thưởng từ doanh thu, fund.js dùng để tính ngược ra số vé bán ra:
+ *              rate   = phần doanh thu dành cho giải thưởng;
+ *              refund = phần doanh thu giữ lại để hoàn "tiền mồi" (mức khởi điểm `min` của giải tích lũy, Vietlott ứng ra
+ *                       sau mỗi lần có người trúng). Hoàn đủ thì thôi giữ, toàn bộ `rate` vào giải;
+ *              split  = phần tăng của từng giải tích lũy (Power 6/55: Jackpot 1 chín phần, Jackpot 2 một phần).
+ *              Suy ra từ bảng giải và đã kiểm trên toàn bộ lịch sử: số vé tính được là số nguyên ở mọi kỳ.
  * Nguồn: thể lệ do Vietlott công bố; đã đối chiếu với bảng giải của toàn bộ kỳ quay trong DB (js/tool/validate.js).
  */
 const PRICE = 10000; // đồng / bộ số
@@ -44,6 +50,7 @@ const RULESETS = {
       { id: 'g3', name: 'Giải Ba', m: 3, value: 50e3 },
     ],
     cap: { tier: 0, max: 300e9, to: 1 },
+    fund: { rate: 0.55, refund: 0.2, split: [0.9, 0.1] },
   }],
   '645': [{
     from: '2016-07-20', label: 'Mega 6/45', nMain: 6, max: 45, special: null, bonusMax: 0, price: PRICE,
@@ -53,6 +60,7 @@ const RULESETS = {
       { id: 'g2', name: 'Giải Nhì', m: 4, value: 300e3 },
       { id: 'g3', name: 'Giải Ba', m: 3, value: 30e3 },
     ],
+    fund: { rate: 0.55, refund: 0.2, split: [1] },
   }],
   '535': [{
     from: '2025-06-29', label: 'Lotto 5/35', nMain: 5, max: 35, special: 'pick', bonusMax: 12, price: PRICE,
@@ -66,6 +74,7 @@ const RULESETS = {
       { id: 'kk', name: 'Giải Khuyến Khích', mMax: 2, s: true, value: 10e3 },
     ],
     rolldown: { over: 12e9, time: '21:00' },
+    fund: { rate: 0.55, refund: 0.3, split: [1] },
   }],
 };
 
@@ -994,6 +1003,266 @@ function checkTicket(code, game, draws, ticket) {
 module.exports = { PRICE, RULES, tierIndex, tierProbs, matchProbs, parseTicket, checkTicket };
 
     },
+    './fund': function (module, exports, require) {
+'use strict';
+/**
+ * fund.js - "Sổ quỹ giải thưởng": tính ngược ra SỐ VÉ BÁN RA CHÍNH XÁC của từng kỳ từ bảng giải, và dự báo kỳ kế tiếp.
+ *
+ * Quy tắc trích quỹ (khai báo ở rules.js, mục `fund`):
+ *   - 55% doanh thu mỗi kỳ là quỹ giải thưởng: trả các giải cố định trước, phần còn lại dồn vào giải tích lũy.
+ *   - Mỗi lần có người trúng, giải tích lũy quay về mức khởi điểm do Vietlott ứng ra ("tiền mồi"). Các kỳ sau đó một phần
+ *     doanh thu (20% với Power và Mega, 30% với Lotto) bị giữ lại để hoàn tiền mồi, hoàn đủ thì thôi.
+ *   => doanh thu = (mức tăng của giải tích lũy + tiền giải cố định + tiền mồi hoàn trong kỳ) / 55%
+ *
+ * Kiểm chứng: doanh thu phải là bội số của giá vé 10.000đ. Công thức cho ra đúng số nguyên vé ở mọi kỳ của cả 3 loại
+ * (trừ kỳ Power #81 lệch 0,09 vé do làm tròn lúc Jackpot 1 chạm trần), nên phép tính này còn dùng để bắt lỗi bảng giải:
+ * kỳ nào ra số vé lẻ hoặc vô lý thì bảng giải của kỳ đó (hoặc kỳ liền trước) bị ghi sai.
+ *
+ *  ledger          : số vé chính xác, tiền mồi còn phải hoàn trước/sau từng kỳ
+ *  suspects        : các kỳ có bảng giải đáng ngờ, cần lấy lại từ nguồn
+ *  forecastNext    : dự báo số vé và giá trị giải tích lũy của kỳ kế tiếp (kèm sai số thường gặp)
+ *  backtestForecast: thử lại dự báo trên các kỳ đã qua, mỗi kỳ chỉ dùng dữ liệu trước kỳ đó, so với cách đơn giản
+ */
+const { comb } = require('./stats');
+const { rulesAt, currentRules, jackpotTotal, isRolldownDraw, rolldownStatus, toInt } = require('./rules');
+
+const TOL = 0.05;      // lệch số nguyên tối đa để coi là khớp (sai số số thực và làm tròn từng đồng của bảng giải)
+const near = (z) => Math.abs(z - Math.round(z));
+const median = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
+const quant = (a, q) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.round((s.length - 1) * q)))] : 0; };
+
+// Xác suất một vé trúng hạng thấp nhất (đếm tổ hợp), chỉ để ước lượng thô số vé khi bảng giải bị lỗi
+function lowTierP(r) {
+  const k = r.nMain, M = r.max, t = r.tiers[r.tiers.length - 1], total = comb(M, k);
+  const pm = (m) => (comb(k, m) * comb(M - k, k - m)) / total;
+  if (t.m != null) return pm(t.m) * (t.s ? 1 / r.bonusMax : 1);
+  let p = 0;
+  for (let m = 0; m <= t.mMax; m++) p += pm(m);
+  return p / r.bonusMax;
+}
+
+/**
+ * Số vé của từng kỳ. draws tăng dần, có prizes (bảng giải thật). Chỉ dùng các kỳ tới chính kỳ đó nên không rò rỉ tương lai.
+ * Trả { rows: [{ no, date, tickets, exact, refund, debt, start, jackpot }], debt, exact, total }
+ *   exact  : true = ra đúng số nguyên vé; false = bảng giải thiếu/sai nên số vé chỉ là ước lượng từ hạng thấp nhất
+ *   debt   : tiền mồi còn phải hoàn TRƯỚC kỳ đó;  start: giá trị từng giải tích lũy lúc bắt đầu bán vé kỳ đó
+ */
+function ledger(code, draws) {
+  const base = currentRules(code), rows = [];
+  if (!base || !base.fund) return { rows, debt: 0, exact: 0, total: 0 };
+  const jps = base.tiers.map((t, j) => (t.jackpot ? j : -1)).filter((j) => j >= 0), pLow = lowTierP(base), L = base.tiers.length - 1;
+  let debt = jps.reduce((s, j) => s + base.tiers[j].min, 0), exact = 0;
+  for (let i = 0; i < draws.length; i++) {
+    const d = draws[i], r = rulesAt(code, d.date), { rate, refund: rf } = r.fund, price = r.price;
+    const prev = i ? draws[i - 1] : null, reset = !prev || isRolldownDraw(code, prev);
+    const start = jps.map((j) => (reset || toInt(((prev.prizes || [])[j] || [])[2]) > 0 ? r.tiers[j].min : rows[i - 1].end[jps.indexOf(j)]));
+    if (!d.prizes || d.prizes.length < r.tiers.length) {
+      rows.push({ no: d.no, date: d.date, tickets: null, exact: false, refund: 0, debt, start, end: start.slice(), jackpot: 0 });
+      continue;
+    }
+    const roll = isRolldownDraw(code, d), wins = r.tiers.map((t, j) => toInt(d.prizes[j][2]));
+    let fixed = 0;
+    r.tiers.forEach((t, j) => { if (!t.jackpot) fixed += wins[j] * (roll ? t.value : toInt(d.prizes[j][3])); });
+    // Giá trị giải tích lũy: khi nhiều vé cùng trúng bảng giải có thể ghi số tiền mỗi vé, nên thử cả hai cách đọc
+    const reads = jps.map((j) => { const v = jackpotTotal(code, draws, i, j), one = toInt(d.prizes[j][3]); return wins[j] >= 2 && one * wins[j] !== v ? [v, one * wins[j]] : [v]; });
+    let combos = [[]];
+    for (const opt of reads) combos = combos.flatMap((c) => opt.map((v) => c.concat([v])));
+    const rough = wins[L] / pLow, sane = (n) => n > 0 && n > rough * 0.45 && n < rough * 2.2;
+    let best = null;
+    for (const end of combos) {
+      const T = end.reduce((s, v, q) => s + v - start[q], 0) + fixed;
+      let back = (rf * T) / (rate - rf), n = T / (rate - rf) / price;
+      if (back > debt) { back = debt; n = (T + debt) / rate / price; } // debt âm: kỳ trước giữ quá, kỳ này trả lại
+      const tries = [{ n, back, e: near(n) }];
+      // Hiếm khi Vietlott giữ trọn phần hoàn dù chỉ còn thiếu một ít (kỳ sau trả lại phần dư), hoặc không giữ: thử thêm hai cách
+      tries.push({ n: T / (rate - rf) / price, back: (rf * T) / (rate - rf), e: near(T / (rate - rf) / price) + 0.03 }, { n: T / rate / price, back: 0, e: near(T / rate / price) + 0.03 });
+      for (const x of tries) if (sane(x.n) && (!best || x.e < best.e - 1e-9)) best = { ...x, end };
+    }
+    const ok = !!best && best.e < TOL, tickets = ok ? Math.round(best.n) : Math.round(rough), back = ok ? best.back : Math.min(Math.max(0, debt), rf * tickets * price);
+    // Không khớp: nếu số ghi trong bảng giải vẫn hợp lý thì lỗi nằm ở kỳ liền trước, giữ nguyên; nếu vô lý (0, tụt xuống) thì tạm thay bằng mức ước tính
+    const end = best ? best.end : wins[jps[0]] > 0 ? reads.map((x) => x[0]) : grow(r, start, debt, tickets);
+    if (ok) exact++;
+    rows.push({ no: d.no, date: d.date, tickets, exact: ok, refund: back, debt, start, end, jackpot: end[0], roll });
+    debt -= back;
+    if (!ok) debt = Math.max(0, debt);
+    jps.forEach((j) => { if (wins[j] > 0) debt += r.tiers[j].min; });
+    if (roll) debt += r.tiers[jps[0]].min;
+  }
+  return { rows, debt, exact, total: rows.filter((x) => x.tickets != null).length };
+}
+
+/**
+ * Kỳ có bảng giải đáng ngờ trong `recent` kỳ gần nhất: ra số vé lẻ/vô lý, hoặc giải tích lũy tụt xuống dù kỳ trước không ai trúng.
+ * Kỳ sai làm lệch cả kỳ liền sau, nên trả về cả hai để lấy lại từ nguồn.
+ */
+function suspects(code, draws, recent = 60) {
+  const { rows } = ledger(code, draws), out = new Set();
+  rows.forEach((x, i) => {
+    if (i < rows.length - recent || x.tickets == null || x.exact) return;
+    out.add(x.no);
+    if (i > 0) out.add(rows[i - 1].no);
+  });
+  return [...out].sort((a, b) => a - b);
+}
+
+// ------------------------------------------------------------------ Dự báo kỳ kế tiếp
+const WINDOW = 200, HALF = 60, RHO = 0.8; // số kỳ học, nửa đời trọng số (kỳ), mức kéo theo của phần lệch gần nhất
+const dow = (date) => new Date(date + 'T00:00:00Z').getUTCDay();
+const slotOf = (draws, i) => (i > 0 && draws[i - 1].date === draws[i].date ? 1 : 0); // Lotto 5/35 quay 2 kỳ/ngày
+
+// Giải hệ phương trình tuyến tính đối xứng nhỏ (Gauss có chọn trụ)
+function solve(A, b) {
+  const n = b.length, a = A.map((r, i) => r.concat([b[i]]));
+  for (let i = 0; i < n; i++) {
+    let p = i;
+    for (let r = i + 1; r < n; r++) if (Math.abs(a[r][i]) > Math.abs(a[p][i])) p = r;
+    [a[i], a[p]] = [a[p], a[i]];
+    for (let r = 0; r < n; r++) if (r !== i && a[i][i]) { const f = a[r][i] / a[i][i]; if (f) for (let c = i; c <= n; c++) a[r][c] -= f * a[i][c]; }
+  }
+  return a.map((r, i) => (r[i] ? r[n] / r[i] : 0));
+}
+
+// Những gì biết TRƯỚC khi quay: giá trị giải đang treo, thứ trong tuần, khung giờ, có đang chờ kỳ chia giải không
+function features(r, start, weekday, slot, waiting) {
+  const x = Math.max(1, start / r.tiers[0].min);
+  if (r.rolldown) return [1, Math.log(x), Math.max(0, x - 1.6), slot, weekday === 0 || weekday === 6 ? 1 : 0, waiting ? 1 : 0];
+  const [a, b] = r.max === 55 ? [6, 4] : [0, 5]; // Power: thứ Bảy, thứ Năm; Mega: Chủ nhật, thứ Sáu (so với kỳ đầu tuần)
+  return [1, Math.log(x), x - 1, Math.max(0, x - 4), weekday === a ? 1 : 0, weekday === b ? 1 : 0];
+}
+
+// Đánh dấu kỳ chia giải của Lotto bằng thông tin có TRƯỚC kỳ đó: 1 = đang chờ kỳ chia giải, 2 = chính là kỳ chia giải
+function rollFlags(code, draws, from = 0) {
+  const r = currentRules(code), out = new Int8Array(draws.length + 1);
+  if (!r.rolldown) return out;
+  const jp = (d) => (d.prizes && d.prizes[0] ? toInt(d.prizes[0][3]) : 0), won = (d) => (d.prizes && d.prizes[0] ? toInt(d.prizes[0][2]) > 0 : false);
+  for (let t = Math.max(1, from); t <= draws.length; t++) {
+    // chỉ gọi hàm trạng thái (nặng hơn) khi chu kỳ hiện tại đã có kỳ vượt ngưỡng
+    let over = false;
+    for (let i = t - 1; i >= 0 && i > t - 6 && !won(draws[i]) && !isRolldownDraw(code, draws[i]); i--) if (jp(draws[i]) > r.rolldown.over) { over = true; break; }
+    if (!over) continue;
+    const st = rolldownStatus(code, draws.slice(Math.max(0, t - 80), t));
+    if (st && st.pending) out[t] = st.drawsLeft === 1 ? 2 : 1;
+  }
+  return out;
+}
+
+/**
+ * Số vé dự báo của kỳ thứ t (0 <= t <= draws.length) chỉ từ các kỳ trước nó.
+ *   Kỳ thường: hồi quy log(số vé) theo các biến biết trước, trọng số giảm dần theo tuổi, cộng phần lệch kéo theo từ vài kỳ gần nhất.
+ *   Kỳ chia giải: theo các kỳ chia giải gần nhất, co giãn theo giá trị Độc Đắc.
+ */
+function ticketsAt(r, draws, rows, flags, t, start, weekday, slot) {
+  if (flags[t] === 2) return rollTickets(rows, flags, t, start);
+  const use = (i) => rows[i].exact && flags[i] !== 2 && !rows[i].roll, f0 = features(r, start, weekday, slot, flags[t] === 1), n = f0.length;
+  const A = Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => (a === b ? 1e-2 : 0))), b = new Array(n).fill(0), fs = [];
+  let cnt = 0;
+  for (let i = Math.max(1, t - WINDOW); i < t; i++) {
+    if (!use(i)) continue;
+    const f = features(r, rows[i].start[0], dow(draws[i].date), slotOf(draws, i), flags[i] === 1), w = Math.pow(0.5, (t - i) / HALF), y = Math.log(rows[i].tickets);
+    fs.push({ i, f, y }); cnt++;
+    for (let p = 0; p < n; p++) { b[p] += w * f[p] * y; for (let q = 0; q < n; q++) A[p][q] += w * f[p] * f[q]; }
+  }
+  if (cnt < 30) return cnt ? median(fs.map((x) => Math.exp(x.y))) : null;
+  const beta = solve(A, b), pred = (f) => f.reduce((s, v, q) => s + v * beta[q], 0);
+  let carry = 0, wt = 0;
+  fs.slice(-4).reverse().forEach((x, q) => { const w = Math.pow(RHO, q); carry += w * (x.y - pred(x.f)); wt += w; });
+  return Math.exp(pred(f0) + RHO * (wt ? carry / wt : 0));
+}
+
+// Số vé của kỳ chia giải khi Độc Đắc bắt đầu ở mức `start`: theo 4 kỳ chia giải gần nhất, doanh số tăng theo giá trị giải (mũ 0,8)
+function rollTickets(rows, flags, t, start) {
+  const past = [];
+  for (let i = t - 1; i >= 0 && past.length < 4; i--) if (flags[i] === 2 && rows[i].exact) past.push(rows[i]);
+  if (!past.length) return null;
+  return Math.exp(mean(past.map((x) => Math.log(x.tickets) - 0.8 * Math.log(x.start[0])))) * Math.pow(start, 0.8);
+}
+
+// Giá trị giải tích lũy khi kỳ đó bán n vé, giải đang treo `start`, còn nợ tiền mồi `debt`
+function grow(r, start, debt, n) {
+  const jps = r.tiers.filter((t) => t.jackpot), fixedPer = fixedPerTicket(r), rev = n * r.price;
+  const inc = Math.max(0, r.fund.rate * rev - Math.min(r.fund.refund * rev, debt) - n * fixedPer);
+  return jps.map((t, q) => start[q] + inc * r.fund.split[q]);
+}
+const fixedCache = new Map();
+function fixedPerTicket(r) { // tiền giải cố định trung bình một vé (đếm tổ hợp)
+  const key = r.label + r.from;
+  if (fixedCache.has(key)) return fixedCache.get(key);
+  const k = r.nMain, M = r.max, total = comb(M, k), pm = (m) => (comb(k, m) * comb(M - k, k - m)) / total;
+  let s = 0;
+  for (const t of r.tiers) {
+    if (t.jackpot) continue;
+    let p = 0;
+    if (t.m != null) p = pm(t.m); else for (let m = 0; m <= t.mMax; m++) p += pm(m);
+    if (r.special === 'pick') p *= t.s ? 1 / r.bonusMax : r.tiers.some((u) => u.s && u.m === t.m) ? 1 - 1 / r.bonusMax : 1;
+    if (r.special === 'pool' && r.tiers.some((u) => u.s && u.m === t.m)) p *= 1 - (k - t.m) / (M - k); // trùng m số nhưng không trùng số đặc biệt
+    s += p * t.value;
+  }
+  fixedCache.set(key, s);
+  return s;
+}
+
+// Ngày, thứ và khung giờ của kỳ kế tiếp: lặp lại nhịp quay gần đây (không cần lịch khai báo riêng)
+function nextSlot(draws) {
+  const n = draws.length, last = draws[n - 1], twice = draws.slice(-40).some((d, i, a) => i > 0 && a[i - 1].date === d.date), slot = slotOf(draws, n - 1);
+  if (twice && slot === 0) return { weekday: dow(last.date), slot: 1 };
+  if (twice) return { weekday: (dow(last.date) + 1) % 7, slot: 0 };
+  const w = dow(last.date), cnt = {};
+  for (let i = Math.max(1, n - 60); i < n; i++) if (dow(draws[i - 1].date) === w) { const v = dow(draws[i].date); cnt[v] = (cnt[v] || 0) + 1; }
+  const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  return { weekday: best ? Number(best[0]) : w, slot: 0 };
+}
+
+/**
+ * Dự báo kỳ kế tiếp.
+ * Trả { tickets, values: [giá trị từng giải tích lũy], start, debt, refund, scheduled } ; null nếu chưa có dữ liệu.
+ *   opts.book: kết quả ledger() đã tính sẵn (khỏi tính lại)
+ */
+function forecastNext(code, draws, opts = {}) {
+  const r = currentRules(code), n = draws.length;
+  if (!r || !r.fund || !n) return null;
+  const book = opts.book || ledger(code, draws), rows = book.rows, last = draws[n - 1], jps = r.tiers.map((t, j) => (t.jackpot ? j : -1)).filter((j) => j >= 0);
+  const flags = opts.flags || rollFlags(code, draws, 0), rolled = isRolldownDraw(code, last);
+  const start = jps.map((j, q) => (rolled || toInt(((last.prizes || [])[j] || [])[2]) > 0 ? r.tiers[j].min : rows[n - 1].end[q]));
+  // Power 6/55: Jackpot 1 vượt trần và kỳ vừa rồi có người trúng Jackpot 2 thì phần vượt đã trả, Jackpot 1 về mức trần
+  if (r.cap && start[r.cap.tier] > r.cap.max && toInt(((last.prizes || [])[r.cap.to] || [])[2]) > 0) start[r.cap.tier] = r.cap.max;
+  const nx = nextSlot(draws), tickets = ticketsAt(r, draws, rows, flags, n, start[0], nx.weekday, nx.slot);
+  if (!tickets) return null;
+  return { tickets: Math.round(tickets), values: grow(r, start, book.debt, tickets), start, debt: book.debt, refund: Math.min(book.debt, r.fund.refund * tickets * r.price), scheduled: flags[n] === 2, waiting: flags[n] === 1 };
+}
+
+/**
+ * Thử lại dự báo trên các kỳ đã qua (walk-forward). So với cách đơn giản: giá trị kỳ trước + mức tăng trung vị 40 kỳ gần nhất.
+ * Trả { draws, tickets: { err, err90 }, jackpot: { err, err90, simple }, recent: [[kỳ, thật, dự báo]...] }  (tiền tính bằng đồng, số vé tính theo tỷ lệ)
+ */
+function backtestForecast(code, draws, opts = {}) {
+  const r = currentRules(code), n = draws.length, span = opts.span || 300;
+  if (!r || !r.fund || n < 160) return null;
+  const book = opts.book || ledger(code, draws), rows = book.rows, flags = opts.flags || rollFlags(code, draws, 0);
+  const eT = [], eJ = [], eS = [], sT = [], recent = [], from = Math.max(120, n - span);
+  for (let t = from; t < n; t++) {
+    const x = rows[t];
+    if (!x.exact || !rows[t - 1].exact) continue;
+    const that = ticketsAt(r, draws, rows, flags, t, x.start[0], dow(draws[t].date), slotOf(draws, t));
+    if (!that) continue;
+    const v = grow(r, x.start, x.debt, that)[0], inc = [];
+    for (let i = Math.max(1, t - 40); i < t; i++) { const a = rows[i].end[0] - rows[i].start[0]; if (a > 0 && !rows[i].roll) inc.push(a); }
+    eT.push(Math.abs(that / x.tickets - 1)); eJ.push(Math.abs(v - x.end[0])); eS.push(Math.abs(x.start[0] + median(inc) - x.end[0]));
+    sT.push(Math.abs(median(rows.slice(Math.max(0, t - 10), t).filter((y) => !y.roll).map((y) => y.tickets)) / x.tickets - 1));
+    recent.push([x.no, x.end[0], Math.round(v), x.tickets, Math.round(that)]);
+  }
+  if (!eT.length) return null;
+  return {
+    draws: eT.length,
+    tickets: { err: mean(eT), median: median(eT), err90: quant(eT, 0.9), simple: mean(sT) },
+    jackpot: { err: mean(eJ), median: median(eJ), err90: quant(eJ, 0.9), simple: mean(eS) },
+    recent: recent.slice(-60),
+  };
+}
+
+module.exports = { ledger, suspects, forecastNext, backtestForecast, rollFlags, rollTickets, fixedPerTicket, grow };
+
+    },
     './prob': function (module, exports, require) {
 'use strict';
 /**
@@ -1003,7 +1272,8 @@ module.exports = { PRICE, RULES, tierIndex, tierProbs, matchProbs, parseTicket, 
  *  expectedValue    : giá trị kỳ vọng của một vé (có/không thuế, có/không tính khả năng phải chia jackpot)
  *  breakEvenJackpot : jackpot cần đạt để kỳ vọng bằng giá vé
  *  rolldownEV       : kỳ vọng của một vé ở "kỳ chia giải" Lotto 5/35
- *  evHistory        : kỳ vọng và tỷ lệ trả thưởng của TỪNG KỲ đã quay, tính từ bảng giải thực tế
+ *  evHistory        : kỳ vọng và tỷ lệ trả thưởng của TỪNG KỲ đã quay, tính từ bảng giải thực tế và số vé bán ra chính xác (fund.js)
+ *  forecast         : giá trị từng hạng và số vé dự báo của kỳ kế tiếp (và của kỳ chia giải sắp tới, nếu có)
  *  simulatePortfolio: mô phỏng Monte Carlo một tập vé (xác suất có ít nhất 1 vé trúng, phân phối tiền thưởng)
  *  exactAnyPrize    : duyệt toàn bộ kết quả có thể để tính CHÍNH XÁC xác suất có ít nhất 1 vé trúng (dùng để kiểm chứng)
  *
@@ -1011,7 +1281,8 @@ module.exports = { PRICE, RULES, tierIndex, tierProbs, matchProbs, parseTicket, 
  * kỳ vọng tiền thưởng cố định không đổi, nhưng xác suất "có ít nhất 1 vé trúng" thì đổi.
  */
 const { comb } = require('./stats');
-const { TAX, rulesAt, currentRules, isRolldownDraw, rolldownStatus, jackpotTotal, toInt } = require('./rules');
+const { TAX, rulesAt, currentRules, rolldownStatus, toInt } = require('./rules');
+const { ledger, forecastNext, rollFlags, rollTickets, grow } = require('./fund');
 const { tierIndex } = require('./ticket');
 const { rng, poisPmf } = require('./mathx');
 
@@ -1070,7 +1341,18 @@ function overWinners(lam, g) {
  *   values      : giá trị từng hạng theo thứ tự tiers (hạng jackpot = số đang tích lũy). Thiếu thì lấy mức chuẩn/khởi điểm.
  *   opts.tax    : true = trừ thuế 10% phần vượt 10 triệu của mỗi giải
  *   opts.tickets: số vé bán ra trong kỳ, để tính khả năng phải chia jackpot (0 = coi như không ai cùng trúng)
+ *   opts.crowd  : hệ số đông của các số chính trong vé (popular.js; 1 = trung bình);  opts.crowdSp: của số đặc biệt tự chọn
  */
+// Số vé KHÁC trung bình cùng trúng hạng t với vé của mình. Khi vé trùng m trong k số thì kỳ đó chỉ chắc chắn chứa m số của vé,
+// và người trúng hạng m chỉ cần trùng m trong k số của kỳ đó: độ đông của vé vì thế tác động theo số mũ (m/k)².
+// Đối chiếu với số vé trúng thật của mọi kỳ, tác dụng đo được bằng khoảng 3/4 công thức (CALM), nên giảm theo để không nói quá.
+// Kỳ chia giải tác dụng còn yếu hơn (đo trên 27 kỳ: số chính còn khoảng 85% so với kỳ thường, số đặc biệt 50-65%, các kỳ gần đây ở mức thấp).
+const CALM = [0.75, 0.75], CALM_ROLL = [0.64, 0.5]; // [số chính, số đặc biệt]
+const calm = (crowd, crowdSp, roll) => Math.pow(crowd || 1, (roll ? CALM_ROLL : CALM)[0]) * Math.pow(crowdSp || 1, (roll ? CALM_ROLL : CALM)[1]); // số người chọn đúng cả bộ này, so với một bộ trung bình
+function rivals(t, k, n, crowd, crowdSp, roll) {
+  const [a, b] = roll ? CALM_ROLL : CALM;
+  return n * t.p * (crowd && t.m ? Math.pow(crowd, a * (t.m / k) ** 2) : 1) * (t.s && crowdSp ? Math.pow(crowdSp, b) : 1);
+}
 function expectedValue(code, values, opts = {}) {
   const tb = tierTable(code, opts.date), n = opts.tickets || 0, vals = values || [], cap = tb.rules.cap;
   const f = (v) => (opts.tax ? afterTax(v) : v);
@@ -1081,7 +1363,7 @@ function expectedValue(code, values, opts = {}) {
       const top = vals[cap.tier] != null ? vals[cap.tier] : 0;
       if (top > cap.max) v += (top - cap.max) * Math.exp(-n * tb.tiers[cap.tier].p);
     }
-    const each = t.jackpot ? overWinners(n * t.p, (w) => f(v / w)) : f(v);
+    const each = t.jackpot ? overWinners(rivals(t, tb.rules.nMain, n, opts.crowd, opts.crowdSp), (w) => f(v / w)) : f(v);
     return { id: t.id, name: t.name, jackpot: !!t.jackpot, p: t.p, value: v, each, ev: t.p * each };
   });
   const ev = parts.reduce((a, x) => a + x.ev, 0), fixed = parts.filter((x) => !x.jackpot).reduce((a, x) => a + x.ev, 0);
@@ -1103,19 +1385,20 @@ function breakEvenJackpot(code, values, opts = {}) {
  *  - Có người trúng Độc Đắc: họ chia nhau J, các hạng khác nhận mức chuẩn.
  *  - Không ai trúng: toàn bộ J chia cho các hạng có `roll`; hạng không có ai trúng thì phần đó chia đều cho các hạng còn lại.
  * Số người cùng trúng mỗi hạng xấp xỉ Poisson. Tổng tiền trả = tiền chuẩn + J nên kỳ vọng ≈ kỳ vọng chuẩn + J / n.
+ * opts.crowd / opts.crowdSp: hệ số đông của vé. Vé ít người chọn thì mỗi phần được chia lớn hơn hẳn vì ít người cùng trúng.
  */
 function rolldownEV(code, J, n, opts = {}) {
   const tb = tierTable(code, opts.date), tiers = tb.tiers;
   if (!tb.rules.rolldown) return null;
-  const f = (v) => (opts.tax ? afterTax(v) : v);
+  const f = (v) => (opts.tax ? afterTax(v) : v), k = tb.rules.nMain, lam = (t) => rivals(t, k, n, opts.crowd, opts.crowdSp, true);
   const noJp = Math.exp(-n * tiers[0].p); // xác suất không vé nào khác trúng Độc Đắc
   const rollIdx = tiers.map((t, i) => (t.roll ? i : -1)).filter((i) => i >= 0);
   const parts = tiers.map((t, i) => {
-    if (t.jackpot) return { id: t.id, name: t.name, p: t.p, ev: t.p * overWinners(n * t.p, (w) => f(J / w)) };
+    if (t.jackpot) return { id: t.id, name: t.name, p: t.p, ev: t.p * overWinners(lam(t), (w) => f(J / w)) };
     if (!t.roll) return { id: t.id, name: t.name, p: t.p, ev: t.p * f(t.value) };
     let share = t.roll; // cộng phần dồn về từ các hạng chia giải không có ai trúng
     for (const j of rollIdx) if (j !== i) share += (tiers[j].roll * Math.exp(-n * tiers[j].p)) / (rollIdx.length - 1);
-    const rolled = overWinners(n * t.p, (w) => f(t.value + (share * J) / w));
+    const rolled = overWinners(lam(t), (w) => f(t.value + (share * J) / w));
     return { id: t.id, name: t.name, p: t.p, share, ev: t.p * (noJp * rolled + (1 - noJp) * f(t.value)) };
   });
   const ev = parts.reduce((a, x) => a + x.ev, 0);
@@ -1124,28 +1407,22 @@ function rolldownEV(code, J, n, opts = {}) {
 
 /**
  * Kỳ vọng và tỷ lệ trả thưởng của từng kỳ ĐÃ QUAY (draws tăng dần, có prizes = bảng giải thực tế).
- *   tickets  : số vé bán ra ước tính = số giải hạng thấp nhất / xác suất hạng đó (sai số vài %, do độ ưa chuộng của các số)
+ *   tickets  : số vé bán ra, chính xác tới từng vé (exact = true); chỉ khi bảng giải thiếu/sai mới phải ước lượng
  *   evNominal: kỳ vọng danh nghĩa 1 vé (chưa thuế, coi như không ai cùng trúng jackpot)
- *   evShared : có tính khả năng phải chia jackpot theo số vé bán ra ước tính
- *   payout   : tổng tiền trả thưởng thực tế / doanh thu ước tính của kỳ
+ *   evShared : có tính khả năng phải chia jackpot theo số vé bán ra
+ *   payout   : tổng tiền trả thưởng thực tế / doanh thu của kỳ
+ *   opts.book, opts.flags: kết quả ledger() / rollFlags() đã tính sẵn (khỏi tính lại)
  */
-function evHistory(code, draws) {
-  const rows = [];
+function evHistory(code, draws, opts = {}) {
+  const rows = [], book = opts.book || ledger(code, draws), flags = opts.flags || rollFlags(code, draws);
   draws.forEach((d, idx) => {
-    if (!d.prizes || !d.prizes.length) return;
-    const tb = tierTable(code, d.date), tiers = tb.tiers, price = tb.rules.price;
+    const x = book.rows[idx];
+    if (!x || !(x.tickets > 0)) return;
+    const tb = tierTable(code, d.date), tiers = tb.tiers, price = tb.rules.price, tickets = x.tickets, jps = tiers.map((t, i) => (t.jackpot ? i : -1)).filter((i) => i >= 0);
     const winners = tiers.map((t, i) => toInt((d.prizes[i] || [])[2]));
-    // giá trị từng hạng; giải tích lũy quy về TỔNG (bảng giải có lúc ghi số tiền mỗi vé khi nhiều vé cùng trúng)
-    const values = tiers.map((t, i) => (t.jackpot ? jackpotTotal(code, draws, idx, i) : toInt((d.prizes[i] || [])[3])));
-    const L = tiers.length - 1, tickets = winners[L] / tiers[L].p;
-    if (!(tickets > 0)) return;
-    const roll = isRolldownDraw(code, d);
+    const values = tiers.map((t, i) => (t.jackpot ? x.end[jps.indexOf(i)] : toInt((d.prizes[i] || [])[3])));
     // kỳ được XÁC ĐỊNH TRƯỚC là kỳ chia giải (chỉ dùng dữ liệu trước kỳ đó), dù sau đó có người trúng Độc Đắc hay không
-    let scheduled = roll;
-    if (tb.rules.rolldown && !roll && idx > 0 && values[0] > tb.rules.rolldown.over) {
-      const stt = rolldownStatus(code, draws.slice(0, idx));
-      scheduled = !!(stt && stt.pending && stt.rollNo === d.no);
-    }
+    const scheduled = x.roll || flags[idx] === 2;
     let evNominal, evShared, paid = 0;
     tiers.forEach((t, i) => { paid += t.jackpot ? (winners[i] > 0 ? values[i] : 0) : winners[i] * values[i]; });
     if (scheduled) { // toàn bộ Độc Đắc chắc chắn được trả (cho người trúng, hoặc chia xuống các hạng dưới): kỳ vọng ≈ chuẩn + J / số vé
@@ -1156,7 +1433,7 @@ function evHistory(code, draws) {
       evShared = expectedValue(code, values, { date: d.date, tickets }).ev;
     }
     rows.push({
-      no: d.no, date: d.date, tickets: Math.round(tickets), jackpot: values[0], jackpotWon: winners[0] > 0, rolldown: roll, scheduled,
+      no: d.no, date: d.date, tickets, exact: x.exact, jackpot: values[0], jackpotWon: winners[0] > 0, rolldown: !!x.roll, scheduled,
       evNominal, evShared, ratio: evShared / price, payout: paid / (tickets * price),
     });
   });
@@ -1166,10 +1443,10 @@ function evHistory(code, draws) {
   return {
     rows,
     summary: {
-      draws: rows.length,
+      draws: rows.length, exact: rows.filter((x) => x.exact).length,
       meanRatio: avg(rows, (x) => x.ratio), meanRatioNormal: avg(normal, (x) => x.ratio), meanRatioRoll: avg(rolls, (x) => x.ratio),
       rolldowns: rolls.length, rolled: rows.filter((x) => x.rolldown).length, above1: rows.filter((x) => x.ratio >= 1).length,
-      // tỷ lệ trả thưởng thực tế tính gộp cả lịch sử (tổng tiền trả / tổng doanh thu ước tính)
+      // tỷ lệ trả thưởng thực tế tính gộp cả lịch sử (tổng tiền trả / tổng doanh thu)
       payout: sales ? rows.reduce((s, x) => s + x.payout * x.tickets, 0) / sales : 0,
       meanTickets: avg(rows.slice(-30), (x) => x.tickets), best: rows.slice().sort((a, b) => b.ratio - a.ratio).slice(0, 10),
     },
@@ -1177,44 +1454,33 @@ function evHistory(code, draws) {
 }
 
 /**
- * Dự tính cho KỲ KẾ TIẾP từ các kỳ đã quay: giá trị từng hạng và số vé bán ra.
- *  - Giải tích lũy: kỳ gần nhất có người trúng (hoặc vừa chia giải) thì về mức khởi điểm; chưa ai trúng thì cộng mức tăng trung vị gần đây.
- *  - Số vé: trung vị 10 kỳ thường gần nhất. Với kỳ chia giải (Lotto 5/35) doanh số tăng mạnh nên trả thêm các kịch bản riêng.
- * Vietlott không công bố các số này trước kỳ quay, nên đây là ƯỚC TÍNH.
+ * Dự báo cho KỲ KẾ TIẾP từ các kỳ đã quay: giá trị từng hạng và số vé bán ra (cách tính: fund.js).
+ * Vietlott không công bố các số này trước kỳ quay nên đây là ƯỚC TÍNH; sai số thường gặp do backtestForecast đo.
+ *   { values, tickets, jackpots, start, debt, scheduled, rolldown, rollStats, rollNext }
+ *   rollStats: các kỳ chia giải đã qua;  rollNext: dự báo số vé và Độc Đắc của kỳ chia giải sắp tới (đang chờ)
  */
-function forecast(code, draws) {
-  const r = currentRules(code), tb = tierTable(code), n = draws.length;
+function forecast(code, draws, opts = {}) {
+  const r = currentRules(code), n = draws.length;
   if (!n) return null;
-  const hist = evHistory(code, draws.slice(-120)).rows;
-  const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
-  const last = draws[n - 1], lastRolled = isRolldownDraw(code, last);
-  const values = r.tiers.map((t, j) => {
-    if (!t.jackpot) return t.value;
-    const cur = jackpotTotal(code, draws, n - 1, j), won = toInt(((last.prizes || [])[j] || [])[2]) > 0;
-    if (won || lastRolled) return t.min;
-    const inc = [];
-    for (let i = Math.max(1, n - 40); i < n; i++) {
-      const a = draws[i - 1].prizes && draws[i - 1].prizes[j], b = draws[i].prizes && draws[i].prizes[j];
-      if (a && b && toInt(a[2]) === 0 && !isRolldownDraw(code, draws[i - 1]) && !isRolldownDraw(code, draws[i])) {
-        const dlt = toInt(b[3]) - toInt(a[3]);
-        if (dlt > 0) inc.push(dlt);
-      }
-    }
-    let v = cur + med(inc);
-    // Power 6/55: kỳ trước Jackpot 1 vượt trần và có người trúng Jackpot 2 thì Jackpot 1 đã về mức trần
-    if (r.cap && j === r.cap.tier && cur > r.cap.max && toInt(((last.prizes || [])[r.cap.to] || [])[2]) > 0) v = r.cap.max;
-    return v;
-  });
-  const tickets = Math.round(med(hist.filter((x) => !x.scheduled).slice(-10).map((x) => x.tickets)));
-  const out = { values, tickets, jackpots: r.tiers.map((t, j) => (t.jackpot ? j : -1)).filter((j) => j >= 0) };
+  const book = opts.book || ledger(code, draws), flags = opts.flags || rollFlags(code, draws), jps = r.tiers.map((t, j) => (t.jackpot ? j : -1)).filter((j) => j >= 0);
+  const next = forecastNext(code, draws, { book, flags });
+  if (!next) return null;
+  const out = {
+    values: r.tiers.map((t, j) => (t.jackpot ? next.values[jps.indexOf(j)] : t.value)), tickets: next.tickets, jackpots: jps,
+    start: next.start, debt: next.debt, scheduled: next.scheduled,
+  };
   const status = rolldownStatus(code, draws);
   if (status) {
     out.rolldown = status;
-    const past = evHistory(code, draws).rows, sched = past.filter((x) => x.scheduled);
-    // tỷ lệ doanh thu cộng vào Độc Đắc ngay trong kỳ chia giải, và doanh số các kỳ chia giải gần đây
-    const byNo = new Map(past.map((x) => [x.no, x]));
-    const rates = sched.map((x) => { const prev = byNo.get(x.no - 1); return prev ? (x.jackpot - prev.jackpot) / (x.tickets * tb.rules.price) : null; }).filter((v) => v != null && v > 0 && v < 1);
-    out.rollStats = { count: sched.length, rolled: sched.filter((x) => x.rolldown).length, rate: med(rates), tickets: med(sched.slice(-5).map((x) => x.tickets)) };
+    const tb = tierTable(code), std = tb.tiers.reduce((a, t) => a + (t.jackpot ? 0 : t.p * t.value), 0), past = book.rows.filter((x, i) => flags[i] === 2 && x.tickets);
+    const seen = past.map((x) => ({ no: x.no, date: x.date, tickets: x.tickets, jackpot: x.jackpot, ratio: (std + x.jackpot / x.tickets) / r.price, rolled: !!x.roll }));
+    out.rollStats = { count: seen.length, rolled: seen.filter((x) => x.rolled).length, above1: seen.filter((x) => x.ratio > 1).length, min: Math.min(...seen.map((x) => x.ratio)), max: Math.max(...seen.map((x) => x.ratio)), recent: seen.slice(-8).reverse() };
+    if (status.pending) { // các kỳ chờ ở giữa vẫn cộng thêm vào Độc Đắc như kỳ thường
+      let start = next.start.slice(), debt = next.debt;
+      for (let s = 1; s < status.drawsLeft; s++) { const v = grow(r, start, debt, next.tickets); debt = Math.max(0, debt - r.fund.refund * next.tickets * r.price); start = v; }
+      const tickets = rollTickets(book.rows, flags, n, start[0]);
+      if (tickets) out.rollNext = { tickets: Math.round(tickets), jackpot: grow(r, start, debt, tickets)[0], before: start[0] };
+    }
   }
   return out;
 }
@@ -1316,7 +1582,7 @@ function exactAnyPrize(code, tickets) {
 }
 
 module.exports = {
-  tierTable, afterTax, expectedValue, breakEvenJackpot, rolldownEV, evHistory, forecast,
+  tierTable, afterTax, expectedValue, breakEvenJackpot, rolldownEV, evHistory, forecast, calm,
   simulatePortfolio, portfolioExact, exactAnyPrize,
 };
 
@@ -1762,142 +2028,302 @@ module.exports = { explore, frequency, cycles, structure, periodTable, pairTable
     './popular': function (module, exports, require) {
 'use strict';
 /**
- * popular.js - Ước lượng ĐỘ ƯA CHUỘNG của từng số (người chơi hay chọn số nào) từ dữ liệu thật: số giải mỗi hạng của từng kỳ.
+ * popular.js - Đo ĐỘ ĐÔNG NGƯỜI CHỌN của từng số và từng bộ số từ dữ liệu thật.
  *
- * Ý tưởng: nếu người chơi chọn số đều nhau thì tỷ số (số vé trùng 4 số) / (số vé trùng 3 số) của mọi kỳ đều bằng hằng số lý thuyết.
- * Thực tế tỷ số này cao hơn ở những kỳ ra các số được nhiều người chọn. Mô hình (xấp xỉ bậc nhất):
- *     log(W_m) ≈ log(số vé bán ra) + c_m + (m / k) · Σ θ_n   (cộng trên các số n ra ở kỳ đó, θ_n = log độ ưa chuộng của số n)
- * Lấy hiệu hai hạng liền nhau (m+1 và m) thì số vé bán ra triệt tiêu:  y = log(W_{m+1} / W_m) = c + (1/k) · Σ θ_n
- * -> hồi quy tuyến tính y theo biến chỉ báo từng số, không cần biết doanh thu.
+ * Dữ liệu: số vé trúng từng hạng của mỗi kỳ (bảng giải) và SỐ VÉ BÁN RA CHÍNH XÁC (fund.js).
+ *   Nếu ai cũng chọn số đều nhau thì số vé trùng m số = số vé bán ra x xác suất hạng đó. Kỳ nào ra các số được nhiều người chọn
+ *   thì số vé trúng cao hơn, kỳ ra số ít người chọn thì thấp hơn. Lấy tỷ số này ở mọi kỳ, mọi hạng rồi hồi quy:
+ *       log(số vé trúng / mức chọn đều) = c_m + (m/k)·Σ θ_n + (m/k)·[số vừa ra, số đang vắng] + [C(m,2)/C(k,2)]·[cặp số liền nhau, cùng đuôi, cùng ≤ 31]
+ *   θ_n = log độ đông của số n. Phần trong ngoặc là thói quen chọn số của người chơi (né số vừa ra, né số liền nhau, thích ngày sinh...).
+ *   Kỳ gần đây có trọng lượng lớn hơn vì thói quen thay đổi dần.
  *
- * Ý nghĩa: độ ưa chuộng KHÔNG làm thay đổi xác suất trúng. Nó chỉ cho biết nếu trúng jackpot thì khả năng phải chia với người khác
- * nhiều hay ít. "Hệ số đông người" của một bộ số = tích độ ưa chuộng của các số trong bộ (1 = trung bình).
- * Kiểm chứng: ước lượng trên hai nửa lịch sử độc lập phải tương quan dương, và hệ số tính từ nửa đầu phải dự báo được nửa sau.
+ * Ý nghĩa: KHÔNG làm thay đổi xác suất trúng. Nó cho biết nếu trúng giải tích lũy thì khả năng phải chia với người khác nhiều hay ít,
+ * và ở kỳ chia giải của Lotto 5/35 thì phần được chia lớn hay nhỏ. "Hệ số đông" của một bộ số: 1 = trung bình, 0,5 = một nửa số người chọn.
+ *
+ * Kiểm chứng (validate): học từ các kỳ trước rồi đoán số vé trúng của các kỳ sau; và so với số người trúng giải lớn thật
+ * (không hề dùng khi học).
  */
-const { rulesAt, currentRules, toInt } = require('./rules');
-const { normP2 } = require('./stats');
-const { bh } = require('./mathx');
+const { currentRules, toInt } = require('./rules');
+const { normP2, comb } = require('./stats');
+const { bh, rng, sampleK } = require('./mathx');
+const { ledger } = require('./fund');
 
-// Nghịch đảo ma trận đối xứng xác định dương (Gauss–Jordan có chọn trụ). Trả về null nếu suy biến.
+const HALF = 500;      // nửa đời trọng số, tính bằng kỳ
+const RIDGE = 0.05;    // mức kéo θ về 0 (chống bám theo nhiễu)
+const CAP_WAIT = 60;   // số đang vắng: tính tối đa ngần này kỳ
+const HABITS = [
+  { id: 'adj', pair: true, name: 'Có hai số liền nhau' },
+  { id: 'tail', pair: true, name: 'Có hai số cùng đuôi' },
+  { id: 'low', pair: true, name: 'Có hai số từ 31 trở xuống (ngày sinh)' },
+  { id: 'prev', pair: false, name: 'Có số vừa ra ở kỳ trước' },
+  { id: 'prev2', pair: false, name: 'Có số vừa ra ở kỳ trước nữa' },
+  { id: 'wait', pair: false, name: 'Có số vắng lâu (số gan)' },
+];
+
+// Bối cảnh trước một kỳ quay: hai kỳ liền trước và số kỳ đang vắng của từng số
+function contextOf(mains, M, upto = mains.length) {
+  const wait = new Array(M + 1).fill(CAP_WAIT);
+  let left = M;
+  for (let i = upto - 1, seen = new Uint8Array(M + 1); i >= 0 && left > 0 && upto - 1 - i < CAP_WAIT; i--) for (const n of mains[i]) if (!seen[n]) { seen[n] = 1; wait[n] = upto - 1 - i; left--; }
+  return { prev: upto > 0 ? mains[upto - 1] : [], prev2: upto > 1 ? mains[upto - 2] : [], wait };
+}
+// Giá trị các thói quen của một bộ số trong bối cảnh cx
+function habitsOf(numbers, cx, M) {
+  const s = numbers.slice().sort((a, b) => a - b), k = s.length, avg = M / k;
+  let adj = 0, tail = 0, low = 0, prev = 0, prev2 = 0, wait = 0;
+  for (let i = 0; i < k; i++) {
+    if (i && s[i] - s[i - 1] === 1) adj++;
+    if (s[i] <= 31) low++;
+    if (cx.prev.includes(s[i])) prev++;
+    if (cx.prev2.includes(s[i])) prev2++;
+    wait += (Math.min(CAP_WAIT, cx.wait[s[i]]) - (avg - 1)) / avg;
+    for (let j = i + 1; j < k; j++) if (s[j] % 10 === s[i] % 10) tail++;
+  }
+  return [adj, tail, (low * (low - 1)) / 2, prev, prev2, wait];
+}
+
+// Các hạng dùng để học: đủ nhiều vé trúng; bỏ giải tích lũy (để dành kiểm chứng) và hạng kèm số quay thêm của Power
+function tiersOf(r) {
+  const k = r.nMain;
+  return r.tiers.map((t, j) => ({ j, m: t.m != null ? t.m : 0, s: !!t.s, jackpot: !!t.jackpot }))
+    .filter((t) => !t.jackpot && !(r.special === 'pool' && t.s))
+    .map((t) => ({ ...t, a: t.m / k, b: t.m ? comb(t.m, 2) / comb(k, 2) : 0 }));
+}
+function tierP(r) { // xác suất từng hạng (đếm tổ hợp)
+  const k = r.nMain, M = r.max, total = comb(M, k), pm = (m) => (comb(k, m) * comb(M - k, k - m)) / total;
+  return r.tiers.map((t) => {
+    let p = 0;
+    if (t.m != null) p = pm(t.m); else for (let m = 0; m <= t.mMax; m++) p += pm(m);
+    const twin = r.tiers.some((u) => u !== t && u.m === t.m && !!u.s !== !!t.s);
+    if (r.special === 'pick') return p * (t.s ? 1 / r.bonusMax : twin ? 1 - 1 / r.bonusMax : 1);
+    if (r.special === 'pool' && t.m != null) { const q = (k - t.m) / (M - k); return t.s ? p * q : twin ? p * (1 - q) : p; }
+    return p;
+  });
+}
+
+// Bảng quan sát: mỗi kỳ có số vé chính xác -> tỷ số (vé trúng / mức chọn đều) của từng hạng
+function observe(code, draws, rows) {
+  const r = currentRules(code), P = tierP(r), use = tiersOf(r), mains = draws.map((d) => d.main), out = [];
+  for (let i = 2; i < draws.length; i++) {
+    const d = draws[i], x = rows[i];
+    if (!x || !x.exact || x.roll || !d.prizes || d.prizes.length < r.tiers.length) continue;
+    const obs = [];
+    for (const t of use) {
+      const mu = x.tickets * P[t.j];
+      if (mu >= 2) obs.push({ t, mu, w: toInt(d.prizes[t.j][2]), y: Math.log((toInt(d.prizes[t.j][2]) + 0.5) / mu) });
+    }
+    out.push({ i, no: d.no, main: d.main, sp: r.special === 'pick' ? (d.bonus || [])[0] || 0 : 0, h: habitsOf(d.main, contextOf(mains, r.max, i), r.max), obs });
+  }
+  return { r, P, use, list: out };
+}
+
+// Nghịch đảo ma trận đối xứng xác định dương (Gauss–Jordan có chọn trụ)
 function invert(A) {
-  const n = A.length, a = A.map((r, i) => r.concat(Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))));
+  const n = A.length, a = A.map((r, i) => { const v = new Float64Array(2 * n); v.set(r); v[n + i] = 1; return v; });
   for (let i = 0; i < n; i++) {
     let p = i;
     for (let r = i + 1; r < n; r++) if (Math.abs(a[r][i]) > Math.abs(a[p][i])) p = r;
-    if (Math.abs(a[p][i]) < 1e-9) return null;
+    if (Math.abs(a[p][i]) < 1e-12) return null;
     [a[i], a[p]] = [a[p], a[i]];
-    const d = a[i][i];
-    for (let c = 0; c < 2 * n; c++) a[i][c] /= d;
+    const d = a[i][i], ri = a[i];
+    for (let c = 0; c < 2 * n; c++) ri[c] /= d;
     for (let r = 0; r < n; r++) {
-      if (r === i) continue;
       const f = a[r][i];
-      if (f) for (let c = 0; c < 2 * n; c++) a[r][c] -= f * a[i][c];
+      if (r === i || !f) continue;
+      const rr = a[r];
+      for (let c = i; c < 2 * n; c++) rr[c] -= f * ri[c];
     }
   }
   return a.map((r) => r.slice(n));
 }
 
-// Hồi quy y theo biến chỉ báo của M số (không có hệ số chặn vì mỗi kỳ luôn có đúng k số).
-function fitRows(rows, M) {
-  if (rows.length < M + 20) return null;
-  const A = Array.from({ length: M }, () => new Array(M).fill(0)), b = new Array(M).fill(0);
-  for (const r of rows) for (const i of r.x) { b[i - 1] += r.y; for (const j of r.x) A[i - 1][j - 1]++; }
-  const inv = invert(A);
-  if (!inv) return null;
-  const beta = inv.map((row) => row.reduce((s, v, j) => s + v * b[j], 0));
-  let rss = 0, tss = 0;
-  const my = rows.reduce((s, r) => s + r.y, 0) / rows.length;
-  for (const r of rows) { const e = r.y - r.x.reduce((s, n) => s + beta[n - 1], 0); rss += e * e; tss += (r.y - my) ** 2; }
-  return { beta, inv, sigma2: rss / (rows.length - M), r2: tss ? 1 - rss / tss : 0 };
+/**
+ * Hồi quy gộp mọi hạng của các kỳ trong `list` (đã lọc các kỳ được phép dùng).
+ * Hai vòng: vòng đầu lấy mức nhiễu mặc định, vòng sau đo mức nhiễu thật của từng hạng rồi đặt lại trọng số.
+ */
+function fit(ob, list, opts = {}) {
+  const { r, use } = ob, M = r.max, nH = HABITS.length, B = r.special === 'pick' ? r.bonusMax : 0, P = M + nH + B + use.length;
+  if (list.length < M + 20) return null;
+  const at = new Map(use.map((t, q) => [t.j, M + nH + B + q])), last = list[list.length - 1].i, noise = {};
+  use.forEach((t) => { noise[t.j] = 0.1; });
+  const scale = HABITS.map((_, q) => { const v = list.map((x) => x.h[q]), m = v.reduce((s, z) => s + z, 0) / v.length; return Math.sqrt(v.reduce((s, z) => s + (z - m) ** 2, 0) / v.length) || 1; });
+  let beta = null, G = null, inv = null, wOf = null;
+  for (let round = 0; round < 2; round++) {
+    G = Array.from({ length: P }, () => new Float64Array(P));
+    const b = new Float64Array(P), idx = [], val = [];
+    wOf = (x, o) => Math.pow(0.5, (last - x.i) / HALF) / (1 / o.mu + noise[o.t.j] ** 2);
+    for (const x of list) for (const o of x.obs) {
+      let c = 0;
+      const { a, b: pb } = o.t, w = wOf(x, o);
+      if (a) {
+        for (const n of x.main) { idx[c] = n - 1; val[c++] = a; }
+        for (let q = 0; q < nH; q++) { idx[c] = M + q; val[c++] = (x.h[q] / scale[q]) * (HABITS[q].pair ? pb : a); }
+      }
+      if (B && x.sp) { idx[c] = M + nH + x.sp - 1; val[c++] = o.t.s ? 1 : -1 / (B - 1); } // không trùng số đặc biệt thì ảnh hưởng ngược lại, chia cho các số kia
+      idx[c] = at.get(o.t.j); val[c++] = 1;
+      for (let p = 0; p < c; p++) { const vp = w * val[p], row = G[idx[p]]; b[idx[p]] += vp * o.y; for (let q = 0; q < c; q++) row[idx[q]] += vp * val[q]; }
+    }
+    let tr = 0;
+    for (let n = 0; n < M; n++) tr += G[n][n];
+    const A = G.map((row) => Float64Array.from(row)), lam = (opts.ridge || RIDGE) * (tr / M);
+    for (let p = 0; p < P; p++) A[p][p] += p < M ? lam : p < M + nH ? lam * 0.2 : p < M + nH + B ? lam * 0.1 : 1e-9;
+    inv = invert(A);
+    if (!inv) return null;
+    beta = inv.map((row) => { let s = 0; for (let j = 0; j < P; j++) s += row[j] * b[j]; return s; });
+    if (round === 0) { // mức nhiễu ngoài sai số đếm của từng hạng
+      const s2 = {}, cnt = {};
+      for (const x of list) for (const o of x.obs) { const e = o.y - predict(beta, scale, x, o.t, M, nH, B, at); s2[o.t.j] = (s2[o.t.j] || 0) + e * e - 1 / o.mu; cnt[o.t.j] = (cnt[o.t.j] || 0) + 1; }
+      use.forEach((t) => { if (cnt[t.j]) noise[t.j] = Math.sqrt(Math.max(0.0004, s2[t.j] / cnt[t.j])); });
+    }
+  }
+  const mean = beta.slice(0, M).reduce((s, v) => s + v, 0) / M;
+  return { beta, inv, G, scale, noise, at, M, nH, B, mean, wOf, list };
 }
-function corr(a, b) {
+function predict(beta, scale, x, t, M, nH, B, at) {
+  let s = beta[at.get(t.j)];
+  if (t.a) { for (const n of x.main) s += t.a * beta[n - 1]; for (let q = 0; q < nH; q++) s += (beta[M + q] * x.h[q] * (HABITS[q].pair ? t.b : t.a)) / scale[q]; }
+  if (B && x.sp) s += beta[M + nH + x.sp - 1] * (t.s ? 1 : -1 / (B - 1));
+  return s;
+}
+
+// Rút gọn kết quả hồi quy thành mô hình dùng để tính hệ số đông (gọn để gửi xuống điện thoại)
+function toModel(code, f) {
+  const theta = f.beta.slice(0, f.M).map((v) => v - f.mean), habit = {};
+  HABITS.forEach((h, q) => { habit[h.id] = f.beta[f.M + q] / f.scale[q]; });
+  let special = null;
+  if (f.B) {
+    const e = f.beta.slice(f.M + f.nH, f.M + f.nH + f.B).map(Math.exp), avg = e.reduce((s, v) => s + v, 0) / f.B;
+    special = e.map((v) => v / avg);
+  }
+  return { code, M: f.M, theta, habit, special };
+}
+
+/**
+ * Mô hình độ đông học từ `draws` (tăng dần, có bảng giải). null nếu chưa đủ dữ liệu.
+ *   opts.book: kết quả ledger() của chính các kỳ này (khỏi tính lại);  opts.observed: bảng observe() để học lại nhiều lần cho nhanh
+ *   opts.upto: chỉ dùng các kỳ có vị trí < upto (thử lại quá khứ mà không rò rỉ tương lai)
+ */
+function crowdModel(code, draws, opts = {}) {
+  const ob = opts.observed || observe(code, draws, (opts.book || ledger(code, draws)).rows);
+  const list = opts.upto != null ? ob.list.filter((x) => x.i < opts.upto) : ob.list, f = fit(ob, list, opts);
+  return f && toModel(code, f);
+}
+
+// log độ đông (chưa chuẩn hóa) của một bộ số trong bối cảnh cx
+function rawLog(model, cx, numbers) {
+  const h = habitsOf(numbers, cx, model.M);
+  let s = 0;
+  for (const n of numbers) s += model.theta[n - 1] || 0;
+  HABITS.forEach((x, q) => { s += model.habit[x.id] * h[q]; });
+  return s;
+}
+/**
+ * Chuẩn hóa cho kỳ kế tiếp: trung bình hệ số đông của MỌI bộ số phải bằng 1 (tổng số vé không đổi). Lấy mẫu ngẫu nhiên có hạt giống.
+ * Trả { model, cx, base } để dùng với crowdFactor / crowdScore.
+ */
+function crowdFor(model, mains, k, size = 3000) {
+  const cx = contextOf(mains, model.M), rnd = rng(20261 + mains.length);
+  let s = 0;
+  for (let i = 0; i < size; i++) s += Math.exp(rawLog(model, cx, sampleK(model.M, k, rnd)));
+  return { model, cx, k, base: Math.log(s / size) };
+}
+// Hệ số đông của một bộ số: 1 = trung bình; 2 = gấp đôi số người chọn so với trung bình. crowd: kết quả crowdFor.
+function crowdFactor(crowd, numbers, special) {
+  if (!crowd) return 1;
+  const sp = special && crowd.model.special ? crowd.model.special[special - 1] || 1 : 1;
+  return Math.exp(rawLog(crowd.model, crowd.cx, numbers) - crowd.base) * sp;
+}
+// Điểm đông của từng số trong bối cảnh kỳ tới (chưa tính các cặp số), để xếp hạng số
+function crowdScore(crowd) {
+  const { model, cx, k } = crowd, avg = model.M / k, o = new Float64Array(model.M + 1);
+  for (let n = 1; n <= model.M; n++) {
+    o[n] = model.theta[n - 1] + (cx.prev.includes(n) ? model.habit.prev : 0) + (cx.prev2.includes(n) ? model.habit.prev2 : 0) + (model.habit.wait * (Math.min(CAP_WAIT, cx.wait[n]) - (avg - 1))) / avg;
+    if (n <= 31) o[n] += model.habit.low * ((k - 1) / 2) * (31 / model.M); // phần cặp ≤ 31 tính trung bình cho mỗi số
+  }
+  return o;
+}
+
+const corr = (a, b) => {
   const n = a.length, ma = a.reduce((s, x) => s + x, 0) / n, mb = b.reduce((s, x) => s + x, 0) / n;
   let sab = 0, saa = 0, sbb = 0;
   for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; }
   return saa && sbb ? sab / Math.sqrt(saa * sbb) : 0;
-}
+};
 
-// Hai hạng không cần số đặc biệt, hơn kém nhau đúng 1 số trùng, thấp nhất có thể (nhiều vé trúng nhất -> ít nhiễu nhất).
-function tierPair(r) {
-  const plain = r.tiers.map((t, i) => ({ i, m: t.m, s: t.s })).filter((t) => t.m != null && !t.s);
-  const lo = plain.reduce((a, t) => (t.m < a.m ? t : a));
-  const hi = plain.find((t) => t.m === lo.m + 1);
-  return hi ? { lo: lo.i, hi: hi.i, mLo: lo.m } : null;
-}
-
-function buildRows(code, draws) {
-  const rows = [];
-  for (const d of draws) {
-    if (!d.prizes || !d.prizes.length) continue;
-    const tp = tierPair(rulesAt(code, d.date));
-    if (!tp) continue;
-    const hi = toInt((d.prizes[tp.hi] || [])[2]), lo = toInt((d.prizes[tp.lo] || [])[2]);
-    if (hi > 0 && lo > 0) rows.push({ no: d.no, x: d.main, y: Math.log(hi / lo) });
+/**
+ * Kiểm chứng cuốn chiếu: cứ mỗi `step` kỳ học lại từ các kỳ trước đó, rồi đoán các kỳ kế tiếp.
+ * Trả { draws, r2, corr, err, errFlat, low: hạng dùng để đo, groups: [{ name, tier, won, expected, ratio }...] }
+ *   r2, err : trên hạng thấp nhất trùng số chính (nhiều vé trúng nhất): phần dao động giải thích được, sai số đoán số vé trúng;
+ *   errFlat : sai số nếu coi như ai cũng chọn số đều nhau;
+ *   groups  : chia các kỳ kiểm thành 3 nhóm theo độ đông DỰ BÁO của bộ số vừa ra, so số vé trúng giải lớn thật với mức chọn đều.
+ */
+function validate(code, draws, ob, opts = {}) {
+  const { r, P, use, list } = ob, step = opts.step || 60, from = Math.max(r.max + 80, Math.floor(list.length * 0.4));
+  const low = use.filter((t) => t.m >= 3 && !t.s).sort((a, b) => a.m - b.m)[0], Y = [], Q = [], S = [], keep = [];
+  for (let s = from; s < list.length; s += step) {
+    const f = fit(ob, list.slice(0, s), opts);
+    if (!f) continue;
+    for (const x of list.slice(s, s + step)) {
+      const o = x.obs.find((z) => z.t.j === low.j);
+      if (!o) continue;
+      Y.push(o.y); Q.push(predict(f.beta, f.scale, x, low, f.M, f.nH, f.B, f.at));
+      const full = { a: 1, b: 1, s: false, j: low.j };
+      S.push(predict(f.beta, f.scale, x, full, f.M, f.nH, 0, f.at)); keep.push(x);
+    }
   }
-  return rows;
-}
-
-// θ (log độ ưa chuộng, trung bình 0) của M số từ một tập kỳ quay; null nếu chưa đủ dữ liệu.
-function thetaOf(code, draws) {
-  const r = currentRules(code), f = fitRows(buildRows(code, draws), r.max);
-  if (!f) return null;
-  const mean = f.beta.reduce((s, v) => s + v, 0) / r.max;
-  return f.beta.map((v) => r.nMain * (v - mean));
+  if (Y.length < 60) return null;
+  const mY = Y.reduce((s, v) => s + v, 0) / Y.length, mQ = Q.reduce((s, v) => s + v, 0) / Q.length;
+  let rss = 0, tss = 0, err = 0, flat = 0;
+  Y.forEach((y, i) => { rss += (y - Q[i] - (mY - mQ)) ** 2; tss += (y - mY) ** 2; err += Math.abs(Math.exp(Q[i] - y) - 1); flat += Math.abs(Math.exp(-y) - 1); });
+  // Giải lớn: hai hạng cao nhất có đủ vé trúng để so (giải tích lũy và hạng ngay dưới)
+  const cut = S.slice().sort((a, b) => a - b), q1 = cut[Math.floor(cut.length / 3)], q2 = cut[Math.floor((2 * cut.length) / 3)];
+  const byIndex = new Map(draws.map((d, i) => [i, d])), big = [];
+  r.tiers.forEach((t, j) => {
+    if (t.m == null || t.m < r.nMain - 1) return;
+    const g = [0, 1, 2].map(() => ({ won: 0, expected: 0 }));
+    keep.forEach((x, i) => {
+      const w = toInt((byIndex.get(x.i).prizes[j] || [])[2]), mu = opts.rows[x.i].tickets * P[j];
+      if (t.jackpot && w > 8) return; // một người mua chùm vé trùng nhau, không phản ánh thói quen chung
+      const h = S[i] < q1 ? 0 : S[i] < q2 ? 1 : 2;
+      g[h].won += w; g[h].expected += mu;
+    });
+    const total = g.reduce((s, x) => s + x.won, 0);
+    if (total >= 30) big.push({ tier: j, name: t.name, jackpot: !!t.jackpot, won: total, groups: g.map((x) => ({ won: x.won, expected: x.expected, ratio: x.expected ? x.won / x.expected : 0 })) });
+  });
+  return { draws: Y.length, tier: r.tiers[low.j].name, match: low.m, r2: tss ? 1 - rss / tss : 0, corr: corr(Y, Q), err: err / Y.length, errFlat: flat / Y.length, big };
 }
 
 /**
- * Độ ưa chuộng của từng số, kèm sai số và kiểm chứng.
- * Trả về null nếu chưa đủ dữ liệu, ngược lại:
- *   { draws, r2, halvesCorr, oosCorr, numbers: [{ n, theta, index, lo, hi, z, q }], theta: [..M..], special: [{ s, share }] }
+ * Toàn bộ thông tin độ đông cho giao diện (tính lúc dựng). null nếu chưa đủ dữ liệu.
+ *   { draws, model, check, numbers: [{ n, theta, se, index, lo, hi, z, p, q }], habits: [{ id, name, effect, z }], special, crowdMin, crowdMax, significant }
  */
-function popularity(code, draws) {
-  const r = currentRules(code), M = r.max, k = r.nMain, rows = buildRows(code, draws);
-  const f = fitRows(rows, M);
+function popularity(code, draws, opts = {}) {
+  const book = opts.book || ledger(code, draws), ob = observe(code, draws, book.rows), f = fit(ob, ob.list, opts);
   if (!f) return null;
-  const mean = f.beta.reduce((s, v) => s + v, 0) / M;
-  const numbers = f.beta.map((v, i) => {
-    const theta = k * (v - mean), se = k * Math.sqrt(Math.max(0, f.sigma2 * f.inv[i][i])), z = se ? theta / se : 0;
+  const { M, nH, beta, inv, G } = f, P = beta.length, k = ob.r.nMain, model = toModel(code, f);
+  // Phương sai của ước lượng (có tính mức kéo về 0): inv · G · inv, nhân hệ số nhiễu còn lại
+  let chi = 0, cnt = 0;
+  for (const x of ob.list) for (const o of x.obs) { const e = o.y - predict(beta, f.scale, x, o.t, M, nH, f.B, f.at); chi += f.wOf(x, o) * e * e; cnt += f.wOf(x, o) * (1 / o.mu + f.noise[o.t.j] ** 2); }
+  const phi = cnt ? chi / cnt : 1;
+  const varOf = (p) => { let s = 0; for (let i = 0; i < P; i++) { let t = 0; for (let j = 0; j < P; j++) t += G[i][j] * inv[j][p]; s += inv[i][p] * t; } return Math.max(0, s * phi); };
+  const numbers = model.theta.map((theta, i) => {
+    const se = Math.sqrt(varOf(i)), z = se ? theta / se : 0;
     return { n: i + 1, theta, se, index: Math.exp(theta), lo: Math.exp(theta - 1.96 * se), hi: Math.exp(theta + 1.96 * se), z, p: normP2(z) };
   });
   const q = bh(numbers.map((x) => x.p));
   numbers.forEach((x, i) => { x.q = q[i]; });
-  // Kiểm chứng 1: hai nửa lịch sử cho ước lượng giống nhau không? Kiểm chứng 2: hệ số nửa đầu có dự báo được nửa sau không?
-  const h = Math.floor(rows.length / 2), f1 = fitRows(rows.slice(0, h), M), f2 = fitRows(rows.slice(h), M);
-  let halvesCorr = null, oosCorr = null;
-  if (f1 && f2) {
-    halvesCorr = corr(f1.beta, f2.beta);
-    oosCorr = corr(rows.slice(h).map((x) => x.x.reduce((s, n) => s + f1.beta[n - 1], 0)), rows.slice(h).map((x) => x.y));
-  }
-  const theta = numbers.map((x) => x.theta), sorted = theta.slice().sort((a, b) => a - b);
-  const out = {
-    draws: rows.length, r2: f.r2, halvesCorr, oosCorr, numbers, theta,
-    crowdMax: Math.exp(sorted.slice(-k).reduce((s, v) => s + v, 0)), crowdMin: Math.exp(sorted.slice(0, k).reduce((s, v) => s + v, 0)),
+  const habits = HABITS.map((h, i) => { const se = Math.sqrt(varOf(M + i)) / f.scale[i], v = model.habit[h.id]; return { id: h.id, name: h.name, effect: Math.exp(v) - 1, z: se ? v / se : 0 }; });
+  // Khoảng hệ số đông của các bộ số cho kỳ tới (2% vắng nhất và 2% đông nhất trong các bộ ngẫu nhiên)
+  const crowd = crowdFor(model, draws.map((d) => d.main), k), rnd = rng(7), all = Array.from({ length: 4000 }, () => crowdFactor(crowd, sampleK(M, k, rnd))).sort((a, b) => a - b);
+  return {
+    draws: ob.list.length, model, numbers, habits, check: validate(code, draws, ob, { ...opts, rows: book.rows }),
+    special: model.special ? model.special.map((v, i) => ({ s: i + 1, share: v / model.special.length, index: v })) : undefined,
+    crowdMin: all[Math.floor(all.length * 0.02)], crowdMax: all[Math.floor(all.length * 0.98)],
     significant: numbers.filter((x) => x.q < 0.05).length,
   };
-  // Số đặc biệt tự chọn (Lotto 5/35): tỷ lệ vé chọn từng số đặc biệt = W(có ĐB) / (W(có ĐB) + W(không ĐB)) ở cùng số trùng.
-  if (r.special === 'pick') {
-    const withS = r.tiers.findIndex((t) => t.s && t.m != null && r.tiers.some((u) => !u.s && u.m === t.m && !u.jackpot) && !t.jackpot && t.m <= 3);
-    const noS = withS >= 0 ? r.tiers.findIndex((u) => !u.s && u.m === r.tiers[withS].m) : -1;
-    if (withS >= 0 && noS >= 0) {
-      const a = new Array(r.bonusMax + 1).fill(0), b = new Array(r.bonusMax + 1).fill(0);
-      for (const d of draws) {
-        if (!d.prizes || !d.prizes.length || !d.bonus || !d.bonus.length) continue;
-        a[d.bonus[0]] += toInt((d.prizes[withS] || [])[2]); b[d.bonus[0]] += toInt((d.prizes[noS] || [])[2]);
-      }
-      out.special = [];
-      for (let s = 1; s <= r.bonusMax; s++) if (a[s] + b[s] > 0) out.special.push({ s, share: a[s] / (a[s] + b[s]), index: (a[s] / (a[s] + b[s])) * r.bonusMax });
-    }
-  }
-  return out;
 }
 
-// Hệ số đông người của một bộ số: 1 = trung bình; 2 = nếu trúng jackpot thì số người cùng trúng kỳ vọng gấp đôi trung bình.
-function crowdFactor(theta, numbers) {
-  if (!theta) return 1;
-  return Math.exp(numbers.reduce((s, n) => s + (theta[n - 1] || 0), 0));
-}
-
-module.exports = { popularity, thetaOf, crowdFactor, buildRows };
+module.exports = { popularity, crowdModel, observe, crowdFor, crowdFactor, crowdScore, contextOf, habitsOf, HABITS };
 
     },
     './portfolio': function (module, exports, require) {
@@ -2035,17 +2461,21 @@ module.exports = { optimize, bao, coverage };
  *  scoreOf          : điểm từng số theo một chiến lược
  *  ticketOf         : bộ số của chiến lược cho kỳ kế tiếp
  *  auc              : chất lượng xếp hạng của một bảng điểm so với kết quả thật (0,5 = không có giá trị dự báo)
+ *  quietTickets     : nhiều bộ số ít người chọn nhất, không trùng nhau (tối ưu bằng tìm kiếm cục bộ)
  *  propose          : đề xuất nhiều bộ số kèm giải thích từng tiêu chí
+ *
+ * ctx.crowd: mô hình độ đông người chọn đã chuẩn hóa cho kỳ kế tiếp (popular.crowdFor), không có thì bỏ qua phần này.
  */
 const S = require('./stats');
 const { rng, sampleK } = require('./mathx');
 const portfolio = require('./portfolio');
-const { crowdFactor } = require('./popular');
+const POP = require('./popular');
 
 const LAMBDA = 0.98; // hệ số quên theo thời gian (chiến lược Bayes): kỳ càng cũ càng ít trọng lượng
 const ALPHA = 20;    // độ mạnh tiên nghiệm của chiến lược Bayes, tính bằng số kỳ tương đương
 
 const STRATEGIES = [
+  { id: 'rare', group: 'Có cơ sở', name: 'Ít người chọn nhất', desc: 'Chọn các bộ số mà ít người chơi khác chọn, đo từ số vé trúng thật của mọi kỳ. Nếu trúng thì ít phải chia giải.', limit: 'Cơ hội trúng vẫn như mọi bộ số khác. Phần lợi nhỏ ở kỳ thường, rõ hơn ở kỳ chia giải của Lotto 5/35.' },
   { id: 'random', group: 'Đối chứng', name: 'Ngẫu nhiên', desc: 'Chọn hoàn toàn ngẫu nhiên. Là mốc so sánh cho mọi chiến lược khác.',
     limit: 'Không dùng thông tin gì; về lý thuyết không chiến lược nào thắng được mốc này.' },
   { id: 'freq', group: 'Tần suất', name: 'Ra nhiều nhất (toàn bộ lịch sử)', desc: 'Chọn các số có tổng số lần ra cao nhất từ trước đến nay (cửa sổ mở rộng dần).',
@@ -2062,7 +2492,6 @@ const STRATEGIES = [
   { id: 'markov', group: 'Liên kết', name: 'Theo sau kỳ trước (Markov)', desc: 'Chọn các số hay ra nhất ở kỳ ngay sau những kỳ có các số vừa ra (ma trận chuyển tiếp).', limit: 'Chỉ có giá trị nếu kỳ sau phụ thuộc kỳ trước; kiểm định tự tương quan không thấy điều đó.' },
   { id: 'bayes', group: 'Mô hình', name: 'Bayes có trọng số thời gian', desc: 'Ước lượng Bayes tần suất từng số với tiên nghiệm tại k/M, kỳ gần đây có trọng lượng lớn hơn (hệ số quên 0,98).', limit: 'Hậu nghiệm luôn bị kéo về k/M; chênh lệch giữa các số rất nhỏ.' },
   { id: 'balanced', group: 'Cấu trúc', name: 'Cấu trúc cân bằng', desc: 'Chọn bộ số "giống kỳ quay điển hình": tổng gần trung bình, cân bằng chẵn/lẻ và nhỏ/lớn, ít số liền nhau.', limit: 'Bộ số trông "điển hình" không trúng nhiều hơn bộ số trông "kỳ lạ": mọi bộ số ngang xác suất.' },
-  { id: 'rare', group: 'Chia giải', name: 'Ít người chọn', desc: 'Chọn các số có độ ưa chuộng thấp nhất (ước lượng từ số giải thực tế mỗi kỳ).', limit: 'Không tăng xác suất trúng; chỉ giảm khả năng phải chia jackpot nếu trúng.' },
   { id: 'ensemble', group: 'Mô hình', name: 'Kết hợp (ensemble)', desc: 'Cộng điểm chuẩn hóa của các chiến lược trên, trọng số = mức vượt ngẫu nhiên của từng chiến lược trong quá khứ (chỉ dùng dữ liệu trước kỳ dự đoán).', limit: 'Nếu không thành phần nào vượt ngẫu nhiên thì kết hợp cũng không vượt.' },
 ];
 // Các thành phần được phép đưa vào ensemble / trọng số tùy chỉnh
@@ -2156,7 +2585,8 @@ function scoreOf(st, id, ctx = {}) {
     case 'bayes': { const o = new Float64Array(D); for (let n = 1; n <= M; n++) o[n] = (ALPHA * p0 + st.disc[n]) / (ALPHA + st.discTot); return o; }
     case 'rare': {
       const o = new Float64Array(D);
-      for (let n = 1; n <= M; n++) o[n] = ctx.theta ? -ctx.theta[n - 1] : (n > 31 ? 1 : 0); // chưa có ước lượng: tránh vùng ngày sinh 1..31
+      const c = ctx.crowd ? POP.crowdScore(ctx.crowd) : null;
+      for (let n = 1; n <= M; n++) o[n] = c ? -c[n] : (n > 31 ? 1 : 0); // chưa đủ dữ liệu để đo: tránh vùng ngày sinh 1..31
       return o;
     }
     case 'ensemble': case 'custom': return combine(st, ctx.weights, ctx);
@@ -2232,11 +2662,87 @@ function balancedTicket(game, rnd, tries = 60) {
   return best;
 }
 
-// Số đặc biệt tự chọn (Lotto 5/35): cùng tinh thần với chiến lược; các chiến lược khác thì ngẫu nhiên.
-function specialOf(st, id, rnd) {
+/**
+ * n bộ số ít người chọn nhất, tìm lần lượt: bộ 1 là bộ vắng nhất trong mọi số, bộ 2 vắng nhất trong các số còn lại...
+ * Dùng hết các số một lượt rồi mới dùng lại, nên các bộ không trùng số nhau chừng nào còn đủ số.
+ * Mỗi bộ: bắt đầu từ các số vắng nhất rồi đổi từng số chừng nào hệ số đông của cả bộ còn giảm (có tính các cặp số).
+ * Tránh các hình dạng người chơi hay chọn theo mắt nhìn mà mô hình không đo được (dãy ba số liền, dồn cục một vùng, cách đều).
+ *   wobble > 0: lệch ngẫu nhiên điểm từng số để ra phương án khác, vẫn thuộc nhóm vắng.
+ */
+function plainShape(s, M) {
+  let adj = 0, run = 1, step = s[1] - s[0], even = true;
+  for (let i = 1; i < s.length; i++) {
+    const d = s[i] - s[i - 1];
+    if (d === 1) { adj++; run++; if (run > 2) return false; } else run = 1;
+    if (d !== step) even = false;
+  }
+  return adj <= 2 && !even && s[s.length - 1] - s[0] >= M / 3;
+}
+const gauss = (rnd) => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+function shaken(score, M, amount, rnd) { // điểm cộng độ lệch ngẫu nhiên, tính theo độ phân tán của chính bảng điểm
+  let mean = 0, sd = 0;
+  for (let n = 1; n <= M; n++) mean += score[n];
+  mean /= M;
+  for (let n = 1; n <= M; n++) sd += (score[n] - mean) ** 2;
+  sd = Math.sqrt(sd / M);
+  const o = new Float64Array(M + 1);
+  for (let n = 1; n <= M; n++) o[n] = score[n] + amount * sd * gauss(rnd);
+  return o;
+}
+/**
+ * n bộ số ít người chọn nhất mà vẫn phủ rộng. Mỗi bộ bắt đầu từ các số vắng nhất (vài bộ đầu thử thêm điểm xuất phát ngẫu nhiên),
+ * rồi đổi từng số để hạ tổng: độ đông của bộ + phạt dùng lại số của bộ trước + phạt dùng lại cặp số.
+ * Hai mức phạt lấy theo thử nghiệm 5-50 vé ở cả ba loại: cơ hội có vé trúng gần bằng cách phủ đều mọi số (kém dưới 1 điểm phần trăm)
+ * mà số người cùng chọn giảm 20-40%; ép dùng hết mọi số như trước thì phần lợi đó mất gần hết.
+ * wobble > 0: thêm độ lệch ngẫu nhiên để ra phương án khác ("Bộ khác").
+ */
+const REUSE = 0.04, REPAIR = 0.08;
+function quietTickets(game, crowd, n, rnd, wobble = 0) {
+  const M = game.max, k = game.nMain, D = M + 1, base = POP.crowdScore(crowd), use = new Int32Array(D), pairUse = new Uint8Array(D * D), seen = new Set(), all = [], out = [];
+  for (let x = 1; x <= M; x++) all.push(x);
+  const tilt = wobble ? shaken(base, M, wobble, rnd).map((v, x) => v - base[x]) : new Float64Array(D);
+  const cost = (t) => {
+    const s = t.slice().sort((a, b) => a - b);
+    let e = 0, again = 0;
+    for (let i = 0; i < k; i++) { e += tilt[s[i]]; again += REUSE * use[s[i]]; for (let j = i + 1; j < k; j++) again += REPAIR * pairUse[s[i] * D + s[j]]; }
+    return POP.crowdFactor(crowd, s) * Math.exp(e) + again + (plainShape(s, M) ? 0 : 1) + (seen.size && seen.has(s.join()) ? 5 : 0);
+  };
+  const improve = (pick) => {
+    let best = cost(pick);
+    for (let round = 0; round < 20; round++) {
+      let bi = -1, bx = 0, bc = best - 1e-12;
+      for (let i = 0; i < k; i++) {
+        const old = pick[i];
+        for (const x of all) {
+          if (pick.includes(x)) continue;
+          pick[i] = x;
+          const c = cost(pick);
+          if (c < bc) { bc = c; bi = i; bx = x; }
+        }
+        pick[i] = old;
+      }
+      if (bi < 0) break;
+      pick[bi] = bx; best = bc;
+    }
+    return [best, pick];
+  };
+  for (let t = 0; t < n; t++) {
+    const rank = all.slice().sort((x, y) => base[x] + tilt[x] + REUSE * use[x] - base[y] - tilt[y] - REUSE * use[y]);
+    let top = improve(rank.slice(0, k));
+    for (let i = 0; i < (t < 5 ? 6 : 0); i++) { const r = improve(sampleK(M, k, rnd).slice()); if (r[0] < top[0]) top = r; }
+    const s = top[1].slice().sort((a, b) => a - b);
+    seen.add(s.join());
+    for (let i = 0; i < k; i++) { use[s[i]]++; for (let j = i + 1; j < k; j++) pairUse[s[i] * D + s[j]]++; }
+    out.push(s);
+  }
+  return out.map((t) => [POP.crowdFactor(crowd, t), t]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+}
+
+function specialOf(st, id, rnd, ctx = {}) {
   const B = st.sp.length - 1;
   if (B < 1) return null;
   const arg = (f) => { let b = 1; for (let s = 2; s <= B; s++) if (f(s) > f(b)) b = s; return b; };
+  if (id === 'rare' && ctx.crowd && ctx.crowd.model.special) return arg((s) => -ctx.crowd.model.special[s - 1]);
   if (['freq', 'hot10', 'hot30', 'hot100', 'bayes', 'trend', 'ensemble', 'custom'].includes(id)) return arg((s) => st.sp[s]);
   if (['cold30', 'cold100', 'overdue', 'cycle'].includes(id)) return arg((s) => (st.spLast[s] < 0 ? st.t : st.t - 1 - st.spLast[s]));
   return 1 + Math.floor(rnd() * B);
@@ -2254,7 +2760,7 @@ function ticketOf(st, id, ctx = {}) {
     for (let n = 1; n <= M; n++) tie[n] = rnd();
     numbers = topK(score, M, k, tie);
   }
-  return { numbers, special: specialOf(st, id, rnd), score };
+  return { numbers, special: specialOf(st, id, rnd, ctx), score };
 }
 
 // ------------------------------------------------------------------ Scoring Engine: chấm một bộ số theo từng tiêu chí
@@ -2265,7 +2771,7 @@ const CRITERIA = [
   { id: 'cycle', name: 'Đến chu kỳ', hint: 'Khoảng vắng hiện tại so với khoảng cách trung bình của từng số, lấy trung bình.' },
   { id: 'pair', name: 'Liên kết cặp', hint: 'Tổng số lần từng cặp trong bộ đã ra cùng nhau.' },
   { id: 'structure', name: 'Cấu trúc điển hình', hint: 'Mức giống một kỳ quay điển hình về tổng, chẵn/lẻ, nhỏ/lớn, số liền nhau.' },
-  { id: 'crowd', name: 'Ít người chọn', hint: 'Đảo của hệ số đông người: càng cao thì nếu trúng jackpot càng ít phải chia.' },
+  { id: 'crowd', name: 'Ít người chọn', hint: 'Đo từ số vé trúng thật của mọi kỳ: càng cao thì nếu trúng jackpot càng ít phải chia.' },
 ];
 function rawCriteria(st, numbers, ctx = {}) {
   const { M, k } = st, D = M + 1, p0 = k / M, w = Math.min(30, st.t), rest = st.t - w;
@@ -2277,7 +2783,7 @@ function rawCriteria(st, numbers, ctx = {}) {
     cycle += (waitOf(st, n) + 1) / (st.gapN[n] ? st.gapSum[n] / st.gapN[n] : 1 / p0);
     for (let j = i + 1; j < numbers.length; j++) pair += st.pair[n * D + numbers[j]];
   }
-  return { freq, recent, trend, cycle: cycle / numbers.length, pair, structure: typicality(st.game)(numbers), crowd: ctx.theta ? -Math.log(crowdFactor(ctx.theta, numbers)) : 0 };
+  return { freq, recent, trend, cycle: cycle / numbers.length, pair, structure: typicality(st.game)(numbers), crowd: ctx.crowd ? -Math.log(POP.crowdFactor(ctx.crowd, numbers)) : 0 };
 }
 // Phân phối của từng tiêu chí trên `size` bộ số NGẪU NHIÊN: dùng làm thước đo "cao hơn bao nhiêu % bộ số ngẫu nhiên".
 function reference(st, ctx = {}, size = 400, seed = 4242) {
@@ -2301,7 +2807,7 @@ function pctOf(sorted, x) {
 }
 function evaluateTicket(st, numbers, ref, ctx = {}) {
   const raw = rawCriteria(st, numbers, ctx), D = st.M + 1, k = st.k, M = st.M;
-  const criteria = CRITERIA.filter((c) => c.id !== 'crowd' || ctx.theta).map((c) => ({ id: c.id, name: c.name, hint: c.hint, value: raw[c.id], pct: pctOf(ref.vals[c.id], raw[c.id]) }));
+  const criteria = CRITERIA.filter((c) => c.id !== 'crowd' || ctx.crowd).map((c) => ({ id: c.id, name: c.name, hint: c.hint, value: raw[c.id], pct: pctOf(ref.vals[c.id], raw[c.id]) }));
   const s = numbers.slice().sort((a, b) => a - b), H = Math.floor(M / 2);
   const pairs = [];
   const eP = (st.t * k * (k - 1)) / (M * (M - 1));
@@ -2311,31 +2817,34 @@ function evaluateTicket(st, numbers, ref, ctx = {}) {
   for (let i = 1; i < s.length; i++) if (s[i] - s[i - 1] === 1) con++;
   return {
     criteria,
-    score: ctx.score && ref.sums.length ? pctOf(ref.sums, numbers.reduce((a, n) => a + ctx.score[n], 0)) : null,
+    // chiến lược "ít người chọn" chấm bằng chính hệ số đông của cả bộ (có tính các cặp số), không chỉ cộng điểm từng số
+    score: ctx.quiet && ctx.crowd ? pctOf(ref.vals.crowd, raw.crowd) : ctx.score && ref.sums.length ? pctOf(ref.sums, numbers.reduce((a, n) => a + ctx.score[n], 0)) : null,
     detail: s.map((n) => ({ n, count: st.cnt[n], recent: st.w30[n], wait: waitOf(st, n) })),
     structure: { sum: s.reduce((a, b) => a + b, 0), odd: s.filter((n) => n % 2).length, low: s.filter((n) => n <= H).length, consecutive: con, span: s[s.length - 1] - s[0] },
     topPairs: pairs.slice(0, 3), pairExpected: eP,
-    crowd: ctx.theta ? crowdFactor(ctx.theta, numbers) : null,
+    crowd: ctx.crowd ? POP.crowdFactor(ctx.crowd, numbers) : null,
   };
 }
 
 /**
  * Đề xuất bộ số cho kỳ kế tiếp.
- * opts: { strategy, count, seed, weights (cho 'custom'/'ensemble'), diversify (mặc định true), theta (độ ưa chuộng) }
- *  - Vé đầu tiên luôn là bộ số "đúng chiến lược nhất" (k số điểm cao nhất).
+ * opts: { strategy, count, seed, weights (cho 'custom'/'ensemble'), diversify (mặc định true), crowdModel (độ đông người chọn, popular.js), mains (các kỳ để lấy bối cảnh số vừa ra) }
+ *  - seed = 1: vé đầu tiên là bộ số "đúng chiến lược nhất" (k số điểm cao nhất). seed > 1: phương án khác, lấy trong nhóm điểm cao.
  *  - diversify = true: các vé sau lấy nhóm số điểm cao kế tiếp và tránh trùng số/cặp với vé trước (tối ưu độ bao phủ).
  *  - diversify = false: các vé sau rút ngẫu nhiên có trọng số theo điểm (có thể trùng nhiều số với nhau).
  */
 function propose(draws, game, opts = {}) {
-  const id = opts.strategy || 'ensemble', count = Math.max(1, Math.min(50, opts.count || 5)), seed = opts.seed || 1;
+  const id = opts.strategy || 'rare', count = Math.max(1, Math.min(50, opts.count || 5)), seed = opts.seed || 1;
   const meta = STRATEGIES.find((s) => s.id === id) || { id, name: 'Trọng số tùy chỉnh', group: 'Mô hình', desc: 'Cộng điểm chuẩn hóa của các thành phần theo trọng số bạn đặt.', limit: 'Trọng số do người dùng đặt, chưa qua kiểm chứng.' };
   const st = buildState(game, draws), rnd = rng(seed * 2654435761 + st.t), M = st.M, k = st.k;
-  const ctx = { theta: opts.theta, weights: opts.weights, rnd };
-  const score = scoreOf(st, id, ctx);
+  const crowd = opts.crowdModel ? POP.crowdFor(opts.crowdModel, opts.mains || st.mains, k) : null, quiet = id === 'rare' && !!crowd;
+  const ctx = { crowd, quiet, weights: opts.weights, rnd };
+  const score = scoreOf(st, id, ctx), pick = score && seed > 1 ? shaken(score, M, 0.6, rnd) : score;
   const diversify = opts.diversify !== false;
   let tickets = [];
-  if (score) {
-    if (diversify) tickets = portfolio.optimize(game, count, { score, rnd });
+  if (quiet && diversify) tickets = quietTickets(game, crowd, count, rnd, seed > 1 ? 0.6 : 0);
+  else if (score) {
+    if (diversify) tickets = portfolio.optimize(game, count, { score: pick, rnd });
     else {
       // rút có trọng số: exp(điểm chuẩn hóa); vé đầu vẫn là top-k
       let mean = 0, sd = 0;
@@ -2347,7 +2856,7 @@ function propose(draws, game, opts = {}) {
       for (let n = 1; n <= M; n++) tie[n] = rnd();
       const seen = new Set();
       const addT = (t) => { const key = t.join(','); if (!seen.has(key)) { seen.add(key); tickets.push(t); } };
-      addT(topK(score, M, k, tie));
+      addT(topK(pick, M, k, tie));
       for (let guard = 0; tickets.length < count && guard < count * 50; guard++) {
         const pool = [];
         for (let n = 1; n <= M; n++) pool.push({ n, w: Math.exp((score[n] - mean) / sd) });
@@ -2369,14 +2878,15 @@ function propose(draws, game, opts = {}) {
     }
   } else tickets = diversify ? portfolio.optimize(game, count, { rnd }) : Array.from({ length: count }, () => sampleK(M, k, rnd));
 
-  const ref = reference(st, { theta: opts.theta, score }, 400, 4242 + st.t);
-  const B = st.sp.length - 1, sp0 = B >= 1 ? specialOf(st, id, rnd) : null;
-  const sets = tickets.map((numbers, i) => ({
-    numbers,
-    // số đặc biệt: vé đầu theo chiến lược, các vé sau xoay vòng để phủ nhiều số đặc biệt khác nhau
-    special: B >= 1 ? ((sp0 - 1 + i) % B) + 1 : null,
-    ...evaluateTicket(st, numbers, ref, { theta: opts.theta, score }),
-  }));
+  const ref = reference(st, { crowd, score }, 400, 4242 + st.t);
+  const B = st.sp.length - 1, sp0 = B >= 1 ? specialOf(st, id, rnd, ctx) : null, pop = crowd && crowd.model.special;
+  // số đặc biệt: vé đầu theo chiến lược, các vé sau dùng số khác nhau để phủ nhiều số đặc biệt ("ít người chọn": từ số vắng nhất trở lên)
+  const order = B >= 1 ? Array.from({ length: B }, (_, i) => ((sp0 - 1 + i) % B) + 1) : [];
+  if (quiet && pop) order.sort((a, b) => pop[a - 1] - pop[b - 1]);
+  const sets = tickets.map((numbers, i) => {
+    const special = B >= 1 ? order[i % B] : null;
+    return { numbers, special, ...evaluateTicket(st, numbers, ref, { crowd, quiet, score }), crowdSp: special && pop ? pop[special - 1] : null };
+  });
   let ranking = null;
   if (score) {
     ranking = [];
@@ -2388,7 +2898,7 @@ function propose(draws, game, opts = {}) {
 
 module.exports = {
   STRATEGIES, PARTS, CRITERIA, createState, push, buildState, scoreOf, combine, topK, auc, ticketOf, specialOf,
-  typicality, balancedTicket, rawCriteria, reference, evaluateTicket, propose, isPick,
+  typicality, balancedTicket, quietTickets, rawCriteria, reference, evaluateTicket, propose, isPick,
 };
 
     }
@@ -2402,7 +2912,7 @@ module.exports = {
     defs[n](m, m.exports, req);
     return m.exports;
   }
-  window.VL = { GAMES: {"535":{"page":"535","webpart":"Game535ResultDetailWebPart","nMain":5,"hasBonus":true,"max":35,"bonusMax":12,"label":"Lotto 5/35","schedule":{"days":[0,1,2,3,4,5,6],"times":["13:00","21:00"]}},"645":{"page":"645","webpart":"Game645ResultDetailWebPart","nMain":6,"hasBonus":false,"max":45,"bonusMax":0,"label":"Mega 6/45","schedule":{"days":[0,3,5],"times":["18:00"]}},"655":{"page":"655","webpart":"Game655ResultDetailWebPart","nMain":6,"hasBonus":true,"max":55,"bonusMax":55,"label":"Power 6/55","schedule":{"days":[2,4,6],"times":["18:00"]}}}, R: req('./rules'), S: req('./stats'), M: req('./mathx'), T: req('./ticket'), P: req('./prob'), E: req('./explore'), POP: req('./popular'), F: req('./portfolio'), G: req('./strategy') };
+  window.VL = { GAMES: {"535":{"page":"535","webpart":"Game535ResultDetailWebPart","nMain":5,"hasBonus":true,"max":35,"bonusMax":12,"label":"Lotto 5/35","schedule":{"days":[0,1,2,3,4,5,6],"times":["13:00","21:00"]}},"645":{"page":"645","webpart":"Game645ResultDetailWebPart","nMain":6,"hasBonus":false,"max":45,"bonusMax":0,"label":"Mega 6/45","schedule":{"days":[0,3,5],"times":["18:00"]}},"655":{"page":"655","webpart":"Game655ResultDetailWebPart","nMain":6,"hasBonus":true,"max":55,"bonusMax":55,"label":"Power 6/55","schedule":{"days":[2,4,6],"times":["18:00"]}}}, R: req('./rules'), S: req('./stats'), M: req('./mathx'), T: req('./ticket'), FD: req('./fund'), P: req('./prob'), E: req('./explore'), POP: req('./popular'), F: req('./portfolio'), G: req('./strategy') };
 })();
 /* Bản mobile (chạy tĩnh, không cần máy chủ): thay thế các lời gọi /api/... của giao diện
  * bằng tính toán ngay trên điện thoại. Dữ liệu các kỳ quay lấy từ file JSON trong thư mục data/.
@@ -2486,6 +2996,19 @@ module.exports = {
     return memo[key];
   }
 
+  // Giá trị trung bình (đồng, đã trừ thuế) của một vé 10.000đ ở kỳ kế tiếp, theo độ đông người chọn của chính bộ số đó.
+  // Trả về hàm (đông của các số chính, đông của số đặc biệt); gọi không tham số = vé trung bình.
+  function giaTriVe(code, all) {
+    var P = VL.P, fc = memoize('fc|' + code + '|' + all.length, function () { return P.forecast(code, all) || false; });
+    if (!fc) return null;
+    var f = function (c, s) {
+      var o = { crowd: c || 1, crowdSp: s || 1, tax: true };
+      return Math.round((fc.scheduled ? P.rolldownEV(code, fc.values[0], fc.tickets, o) : P.expectedValue(code, fc.values, Object.assign(o, { tickets: fc.tickets }))).ev);
+    };
+    f.scheduled = fc.scheduled;
+    return f;
+  }
+
   var ROUTES = {
     '/api/stats': function (q) {
       var code = getGame(q), last = intParam(q, 'last', 0, 0, 100000);
@@ -2493,7 +3016,10 @@ module.exports = {
     },
     '/api/draws': function (q) {
       var code = getGame(q), limit = intParam(q, 'limit', 30, 1, 500);
-      return rows(code).then(function (all) { return all.slice(-limit).reverse(); });
+      return rows(code).then(function (all) {
+        var so = memoize('ve|' + code + '|' + all.length, function () { return VL.FD.ledger(code, all).rows; }), n = all.length; // số vé bán ra tính ngược từ bảng giải
+        return all.slice(-limit).reverse().map(function (d, i) { var x = so[n - 1 - i]; return Object.assign({}, d, { ve: (x && x.tickets) || null, veDung: !!(x && x.exact) }); });
+      });
     },
     '/api/check': function (q) {
       var code = getGame(q), last = intParam(q, 'last', 0, 0, 100000), game = VL.GAMES[code];
@@ -2535,7 +3061,8 @@ module.exports = {
       var code = getGame(q), P = VL.P;
       return rows(code).then(function (all) {
         return memoize('p|' + code + '|' + all.length, function () {
-          var tb = P.tierTable(code), fc = P.forecast(code, all), hist = P.evHistory(code, all), price = tb.rules.price;
+          var chung = { book: VL.FD.ledger(code, all), flags: VL.FD.rollFlags(code, all) };
+          var tb = P.tierTable(code), fc = P.forecast(code, all, chung), hist = P.evHistory(code, all, chung), price = tb.rules.price;
           var out = {
             total: tb.total, pAny: tb.pAny, pNone: tb.pNone, price: price, match: tb.match,
             tiers: tb.tiers.map(function (t, i) { return { name: t.name, jackpot: !!t.jackpot, ways: t.ways, p: t.p, oneIn: t.oneIn, value: fc.values[i], min: t.min || null }; }),
@@ -2557,12 +3084,11 @@ module.exports = {
             cap: tb.rules.cap || null
           };
           if (fc.rolldown) {
-            // Kịch bản cho kỳ chia giải: Độc Đắc = giá trị trước kỳ đó + phần doanh thu của chính kỳ đó cộng vào
-            var st = fc.rolldown, rate = (fc.rollStats && fc.rollStats.rate) || 0.37;
-            var before = st.jackpot + Math.max(0, (st.drawsLeft || 1) - 1) * Math.max(0, fc.values[0] - st.jackpot);
-            out.rollScenarios = [0.5e6, 1e6, 2e6, 3e6, 4e6, 5e6].map(function (n) {
-              var J = before + rate * n * price, a = P.rolldownEV(code, J, n), b = P.rolldownEV(code, J, n, { tax: true });
-              return { tickets: n, jackpot: J, ratio: a.ratio, net: b.ratio, pNoJackpot: a.pNoJackpot };
+            // Kịch bản cho kỳ chia giải: Độc Đắc = mức trước kỳ đó + phần doanh thu của chính kỳ đó cộng vào (đã hoàn hết tiền mồi)
+            var before = fc.rollNext ? fc.rollNext.before : Math.max(fc.start[0], tb.rules.rolldown.over), dk = fc.rollNext ? fc.rollNext.tickets : 0;
+            out.rollScenarios = [1.5e6, 2e6, 2.5e6, 3e6, 3.5e6, 4e6].concat(dk ? [dk] : []).sort(function (a, b) { return a - b; }).map(function (n) {
+              var J = VL.FD.grow(tb.rules, [before], 0, n)[0], a = P.rolldownEV(code, J, n), b = P.rolldownEV(code, J, n, { tax: true });
+              return { tickets: n, jackpot: J, ratio: a.ratio, net: b.ratio, pNoJackpot: a.pNoJackpot, expected: n === dk };
             });
             out.rollBefore = before;
           }
@@ -2580,16 +3106,19 @@ module.exports = {
     // ---- Prediction + Scoring Engine
     '/api/propose': function (q) {
       var code = getGame(q), last = intParam(q, 'last', 0, 0, 100000), game = VL.GAMES[code];
-      var strategy = q.get('strategy') || 'ensemble', weights = null;
+      var strategy = q.get('strategy') || 'rare', weights = null;
       try { weights = q.get('weights') ? JSON.parse(q.get('weights')) : null; } catch (e) { weights = null; }
       return Promise.all([rows(code), insightOrNull(code)]).then(function (r) {
-        var d = light(r[0]), ins = r[1], bt = ins && ins.backtest;
+        var d = light(r[0]), ins = r[1], bt = ins && ins.backtest, mains = d.map(function (x) { return x.main; });
         if (last > 0) d = d.slice(-last);
         if (strategy === 'ensemble' && !weights && bt) weights = bt.ensembleWeights;
         var res = VL.G.propose(d, game, {
           strategy: strategy, count: intParam(q, 'count', 5, 1, 50), seed: intParam(q, 'seed', 1, 1, 1e9), weights: weights,
-          diversify: q.get('diversify') !== '0', theta: ins && ins.popularity ? ins.popularity.theta : null
+          diversify: q.get('diversify') !== '0', crowdModel: ins && ins.popularity ? ins.popularity.model : null, mains: mains
         });
+        var gia = giaTriVe(code, r[0]);
+        res.worth = gia ? { avg: gia(), scheduled: gia.scheduled } : null;
+        res.sets.forEach(function (s) { s.worth = gia && s.crowd != null ? gia(s.crowd, s.crowdSp) : null; s.rival = s.crowd != null ? VL.P.calm(s.crowd, s.crowdSp, gia && gia.scheduled) : null; });
         res.record = bt ? (bt.strategies.filter(function (s) { return s.id === strategy; })[0] || null) : null;
         res.expected = bt ? bt.expected : null;
         res.exact = VL.P.portfolioExact(code, res.sets);
@@ -2604,11 +3133,16 @@ module.exports = {
       var spIn = q.get('special') || '', ticket = VL.T.parseTicket(code, game, q.get('numbers'), spIn || (VL.G.isPick(game) ? '1' : ''));
       if (!spIn) ticket.special = null;
       return Promise.all([rows(code), insightOrNull(code)]).then(function (r) {
-        var d = light(r[0]), theta = r[1] && r[1].popularity ? r[1].popularity.theta : null;
+        var d = light(r[0]), model = r[1] && r[1].popularity ? r[1].popularity.model : null;
+        var crowd = model ? VL.POP.crowdFor(model, d.map(function (x) { return x.main; }), game.nMain) : null;
         if (last > 0) d = d.slice(-last);
-        var st = VL.G.buildState(game, d), ref = VL.G.reference(st, { theta: theta }, 600, 77);
-        var out = VL.G.evaluateTicket(st, ticket.numbers, ref, { theta: theta });
+        var st = VL.G.buildState(game, d), ref = VL.G.reference(st, { crowd: crowd }, 600, 77);
+        var out = VL.G.evaluateTicket(st, ticket.numbers, ref, { crowd: crowd });
         out.ticket = ticket;
+        out.crowdSp = ticket.special && model && model.special ? model.special[ticket.special - 1] : null;
+        var gia = giaTriVe(code, r[0]);
+        if (out.crowd != null) out.rival = VL.P.calm(out.crowd, out.crowdSp, gia && gia.scheduled);
+        if (gia && out.crowd != null) { out.worth = gia(out.crowd, out.crowdSp); out.worthAvg = gia(); }
         return out;
       });
     },
@@ -2618,16 +3152,16 @@ module.exports = {
       var G = VL.G, F = VL.F, P = VL.P, rnd = VL.M.rng(seed * 7919 + n), k = game.nMain, M = game.max;
       var B = G.isPick(game) ? game.bonusMax : 0, strategy = q.get('strategy') || '';
       return Promise.all([rows(code), insightOrNull(code)]).then(function (r) {
-        var ins = r[1], score = null;
-        if (strategy && strategy !== 'random') {
-          var st = G.buildState(game, light(r[0]));
-          score = G.scoreOf(st, strategy, { theta: ins && ins.popularity ? ins.popularity.theta : null, weights: ins && ins.backtest ? ins.backtest.ensembleWeights : null });
-        }
+        var ins = r[1], score = null, ds = light(r[0]), gia = giaTriVe(code, r[0]), dem = ins && ins.popularity ? ins.popularity.model.special : null;
+        var crowd = ins && ins.popularity ? VL.POP.crowdFor(ins.popularity.model, ds.map(function (x) { return x.main; }), k) : null, quiet = strategy === 'rare' && crowd;
+        if (strategy && strategy !== 'random') score = G.scoreOf(G.buildState(game, ds), strategy, { crowd: crowd, weights: ins && ins.backtest ? ins.backtest.ensembleWeights : null });
+        // số đặc biệt của các vé phủ rộng: ưu tiên số vắng người thì lấy từ số vắng nhất, còn lại thì lần lượt từng số
+        var spThuTu = quiet && dem ? dem.map(function (s, i) { return [s, i + 1]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; }) : null;
         var sp0 = B ? Math.floor(rnd() * B) : 0;
         var withSp = function (list, mode) {
-          return list.map(function (t, i) { return { numbers: t, special: B ? (mode === 'spread' ? ((sp0 + i) % B) + 1 : mode === 'same' ? sp0 + 1 : 1 + Math.floor(rnd() * B)) : null }; });
+          return list.map(function (t, i) { return { numbers: t, special: B ? (mode === 'spread' ? (spThuTu ? spThuTu[i % B] : ((sp0 + i) % B) + 1) : mode === 'same' ? (spThuTu ? spThuTu[0] : sp0 + 1) : 1 + Math.floor(rnd() * B)) : null }; });
         };
-        var spread = withSp(F.optimize(game, n, { score: score, rnd: rnd }), 'spread');
+        var spread = withSp(quiet ? G.quietTickets(game, crowd, n, rnd, seed > 1 ? 0.6 : 0) : F.optimize(game, n, { score: score, rnd: rnd }), 'spread');
         var random = []; for (var i = 0; i < n; i++) random.push(VL.M.sampleK(M, k, rnd));
         random = withSp(random, 'random');
         // tập trung: n vé đầu của một "bao" nhỏ nhất đủ n tổ hợp (trùng lặp tối đa)
@@ -2636,15 +3170,16 @@ module.exports = {
         var focus = withSp(F.bao(base, k, n), 'same');
         var sims = n <= 20 ? 40000 : n <= 60 ? 20000 : 8000;
         var pack = function (id, name, note, tickets) {
-          var sim = P.simulatePortfolio(code, tickets, { sims: sims, seed: 4711 });
-          return { id: id, name: name, note: note, tickets: tickets, coverage: F.coverage(game, tickets), exact: P.portfolioExact(code, tickets), sim: sim };
+          var sim = P.simulatePortfolio(code, tickets, { sims: sims, seed: 4711 }), dong = 0, tien = 0;
+          if (crowd) tickets.forEach(function (t) { var c = VL.POP.crowdFactor(crowd, t.numbers), s = t.special && dem ? dem[t.special - 1] : 1; dong += P.calm(c, s, gia && gia.scheduled) / tickets.length; if (gia) tien += gia(c, s); });
+          return { id: id, name: name, note: note, tickets: tickets, coverage: F.coverage(game, tickets), exact: P.portfolioExact(code, tickets), sim: sim, rival: crowd ? dong : null, worth: crowd && gia ? tien : null };
         };
         return {
           n: n, cost: n * P.tierTable(code).rules.price, sims: sims, baoSize: N,
           variants: [
-            pack('spread', 'Phủ rộng (tối ưu độ bao phủ)', 'Các vé dùng số đều nhau, tránh trùng số và trùng cặp.', spread),
-            pack('random', 'Ngẫu nhiên độc lập', 'Mỗi vé chọn ngẫu nhiên, không quan tâm vé khác.', random),
-            pack('focus', 'Tập trung (kiểu bao ' + N + ' số)', 'Mọi vé lấy từ cùng ' + N + ' số nên trùng nhau rất nhiều.', focus)
+            pack('spread', 'Phủ rộng', quiet ? 'Các vé hầu như không trùng nhau, vé nào cũng dùng số vắng người chọn.' : 'Các vé dùng số đều nhau, tránh trùng số và trùng cặp.', spread),
+            pack('random', 'Chọn bừa', 'Mỗi vé chọn ngẫu nhiên, không quan tâm vé khác.', random),
+            pack('focus', 'Tập trung (bao ' + N + ' số)', 'Mọi vé lấy từ cùng ' + N + ' số nên trùng nhau rất nhiều.', focus)
           ]
         };
       });

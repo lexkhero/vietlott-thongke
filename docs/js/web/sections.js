@@ -9,8 +9,8 @@
   // Trạng thái riêng của các mục này (giữ khi chuyển mục)
   var X = {
     tab: 'tan-suat', win: 0, unit: 'year', explore: null,
-    strat: 'ensemble', count: 5, seed: 1, diversify: true, useW: false, weights: {}, prop: null,
-    budget: 100000, pfStrat: '', pfSeed: 1, pf: null, curve: 'ensemble'
+    strat: 'rare', count: 5, seed: 1, diversify: true, useW: false, weights: {}, prop: null,
+    budget: 100000, pfStrat: 'rare', pfSeed: 1, pf: null, curve: 'ensemble'
   };
   var PICKS_KEY = 'vietlott-picks';
 
@@ -29,7 +29,7 @@
   // Mức "dễ gặp nếu quay ngẫu nhiên" nói bằng lời (p đã hiệu chỉnh)
   function chance(p) { return p == null ? '–' : p >= 0.2 ? 'thường gặp' : p >= 0.05 ? 'khá thường gặp' : p >= 0.01 ? 'ít gặp' : 'hiếm gặp'; }
   function kpi(k, v, sub, cls) { return '<div class="kpi ' + (cls || '') + '"><span class="k">' + k + '</span><b' + (/txt/.test(cls || '') ? ' class="txt"' : '') + '>' + v + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>'; }
-  function fact(k, v, cls) { return '<div class="fact' + (cls ? ' ' + cls : '') + '"><span class="k">' + k + '</span><span class="v">' + v + '</span></div>'; }
+  function fact(k, v, cls, phu) { return '<div class="fact' + (cls ? ' ' + cls : '') + '"><span class="k">' + k + '</span><span class="v">' + v + '</span>' + (phu ? '<small>' + phu + '</small>' : '') + '</div>'; }
   // heads: chuỗi hoặc { h, r: canh phải, t: số liệu kỹ thuật, k: cột kết luận (trên điện thoại nằm góc phải của thẻ) }; ô: html hoặc { v: html, c: lớp css }
   // kieu (cách xếp thẻ trên điện thoại): 'hai' hai cột, 'gon' vẫn là bảng, 'nhan1' cột đầu cũng cần nhãn
   function table(heads, rows, cls, kieu) {
@@ -124,12 +124,7 @@
     return '<svg viewBox="0 0 56 56" aria-hidden="true"><circle class="g-track" cx="28" cy="28" r="' + r + '"/><circle class="g-val ' + (cls || '') + '" cx="28" cy="28" r="' + r +
       '" style="--het:' + (c * frac).toFixed(1) + '" stroke-dasharray="' + (c * frac).toFixed(1) + ' ' + (c + 1).toFixed(1) + '" transform="rotate(-90 28 28)"/>' + (inner || '') + '</svg>';
   }
-  // Nửa vòng: từ 0 đến max (tính theo giá vé), vạch đậm ở mức hòa vốn (bằng giá vé)
-  function gauge(x, max) {
-    var L = Math.PI * 22, f = Math.max(0, Math.min(1, x / max)), a = Math.PI * (1 - 1 / max), c = Math.cos(a), sn = Math.sin(a);
-    return '<svg viewBox="0 0 56 56" aria-hidden="true"><path class="g-track" d="M6 40 A22 22 0 0 1 50 40"/><path class="g-val gold" d="M6 40 A22 22 0 0 1 50 40" style="--het:' + (L * f).toFixed(1) + '" stroke-dasharray="' + (L * f).toFixed(1) + ' 200"/>' +
-      '<line class="g-tick" x1="' + (28 + 14 * c).toFixed(1) + '" y1="' + (40 - 14 * sn).toFixed(1) + '" x2="' + (28 + 30 * c).toFixed(1) + '" y2="' + (40 - 30 * sn).toFixed(1) + '"/></svg>';
-  }
+  function gonTien(v) { return v >= 1e9 ? fd(v / 1e9, 1) + ' tỷ' : fi(Math.round(v / 1e6)) + ' triệu'; }
   function dots(list, cols) { return '<div class="dots" style="--c:' + (cols || 8) + '">' + list.map(function (c, i) { return '<i class="' + c + '" style="--i:' + i + '"></i>'; }).join('') + '</div>'; }
   // Một ô tình trạng; toi: mục mở ra khi bấm vào ô (nút ? trong ô vẫn bấm riêng được)
   function stat(vis, k, b, small, toi, tenToi) { return '<div class="stat">' + (toi ? '<a class="phu" href="#' + toi + '" aria-label="' + esc(tenToi) + '"></a>' : '') + '<div class="stat-vis">' + vis + '</div><span class="k">' + k + '</span><b>' + b + '</b><small>' + small + '</small></div>'; }
@@ -137,13 +132,12 @@
     var bt = ins.backtest, q = ins.quality, ts = ins.tests, out = { roll: '', stats: '' };
     var st = pr.forecast && pr.forecast.rolldown;
     if (st && st.pending) {
-      var sc = pr.rollScenarios || [], mid = sc.filter(function (x) { return x.tickets === 3e6; })[0];
-      var at = new Date(st.rollDate + 'T' + st.rollTime + ':00').getTime();
+      var rn = U.game().next && U.game().next.roll, at = new Date(st.rollDate + 'T' + st.rollTime + ':00').getTime(), rs = pr.forecast.rollStats || {};
       out.roll = '<div class="rollbar"><div class="rb-cd"><b data-cd="' + at + '" data-cd-text>…</b><small>nữa tới kỳ chia giải</small></div>' +
         '<h3>' + esc(st.rollTime.replace(':00', 'h')) + ' ngày ' + fdate(st.rollDate) + ' (kỳ #' + pad5(st.rollNo) + ') ' + qm('chia-giai', 'Kỳ chia giải') + '</h3>' +
-        '<p>Độc Đắc đã vượt ' + moneyShort(st.over) + ' mà chưa ai trúng. Nếu đến kỳ đó vẫn không ai trúng Độc Đắc, toàn bộ khoảng ' + moneyShort(st.jackpot) + ' được chia cho các giải Nhất đến Năm.' +
-        (mid ? ' Khi đó trung bình một vé 10.000đ nhận lại khoảng <b>' + back(mid.net) + '</b>, kỳ thường chỉ khoảng ' + back(pr.history.summary.meanRatioNormal) + '.' : '') + '</p>' +
-        '<a class="btn btn-light btn-sm" href="#xac-suat">' + U.fa('coins') + 'Xem chi tiết</a></div>';
+        '<p>Độc Đắc đã vượt ' + moneyShort(st.over) + ' mà chưa ai trúng. Nếu tới kỳ đó vẫn không ai trúng, toàn bộ ' + (rn ? 'khoảng ' + moneyShort(rn.jackpot) : 'Độc Đắc') + ' được chia cho các giải Nhất đến Năm.' +
+        (rn ? ' Tính trung bình một vé 10.000đ nhận lại khoảng <b>' + money(Math.round(rn.net / 100) * 100) + '</b> sau thuế, bộ ít người chọn khoảng <b>' + money(Math.round(rn.quiet / 100) * 100) + '</b>.' : '') + '</p><div class="nut-hang">' +
+        '<a class="btn btn-light btn-sm" href="#xac-suat">' + U.fa('coins') + 'Xem chi tiết</a><a class="btn btn-light btn-sm" href="#de-xuat">' + U.fa('wand-magic-sparkles') + 'Đề xuất bộ số</a></div></div>';
     }
     var okChecks = q.checks.filter(function (c) { return c.ok; }).length, h = '';
     h += stat(ring(q.errors ? okChecks / q.checks.length : 1, q.errors ? '' : 'good', q.errors ? '' : '<path class="g-check" d="M19 28.5 25.5 34.5 37.5 22"/>'),
@@ -154,9 +148,8 @@
       h += stat(dots(list), 'Độ ngẫu nhiên ' + qm('kiem-tra', 'Phép kiểm tra độ ngẫu nhiên'), (ts.total - flagged.length) + '/' + ts.total,
         flagged.length ? 'phép bình thường. Cần theo dõi: ' + esc(flagged[0].question) : 'phép bình thường trên toàn bộ lịch sử', 'phan-tich', 'Mở mục Phân tích');
     }
-    var r = pr.ev.net.ratio;
-    h += stat(gauge(r, Math.max(2, r * 1.25)), 'Trung bình 1 vé nhận lại ' + qm('nhan-lai', 'Trung bình một vé nhận lại'), back(r),
-      'trên vé 10.000đ ở kỳ tới, đã trừ thuế. Hòa vốn khi giải cao nhất ≈ ' + (pr.ev.breakEvenNet ? moneyShort(pr.ev.breakEvenNet) : 'không đạt được'), 'xac-suat', 'Mở mục Xác suất và tiền thưởng');
+    var fk = ins.forecast;
+    if (fk) h += stat(ring(1 - Math.min(1, fk.jackpot.err / fk.jackpot.simple), 'gold'), 'Dự báo ' + (S.game === '535' ? 'Độc Đắc' : 'jackpot') + ' thường lệch ' + qm('uoc-tinh', 'Số dự báo'), gonTien(fk.jackpot.median), 'thử trên ' + fi(fk.draws) + ' kỳ; sát hơn ' + fd(fk.jackpot.simple / fk.jackpot.err, 1) + ' lần so với cộng mức tăng thường thấy', 'kiem-chung', 'Mở mục Kiểm chứng');
     if (bt) {
       var real = bt.strategies.filter(function (s) { return s.id !== 'random'; }), sig = bt.significant || [];
       h += stat(dots(real.map(function (s) { return sig.indexOf(s.id) >= 0 || sig.indexOf(s.name) >= 0 ? 'watch' : 'off'; })), 'Cách chọn số hơn chọn bừa ' + qm('kiem-chung', 'Kiểm chứng'),
@@ -353,7 +346,7 @@
       var v = X.weights[id] || 0;
       return '<label style="--v:' + v + '">' + esc(stratName(id)) + ' <b data-wv="' + id + '">' + v + '</b><input type="range" min="0" max="5" step="1" value="' + v + '" data-w="' + id + '"></label>';
     }).join('');
-    return U.howto('Chọn một cách chọn số rồi bấm Đề xuất. Mỗi bộ có điểm 0–100 cho biết bộ đó hợp với cách chọn đến đâu; <b>điểm không phải khả năng trúng</b>, mọi bộ số đều có cùng cơ hội. Dưới các bộ là kết quả khi thử cách chọn đó trên các kỳ đã quay ' + qm('kiem-chung', 'Kiểm chứng') + '.') +
+    return U.howto('Mọi bộ số có cùng cơ hội trúng, không cách nào đoán được số sắp ra. Thứ tính được là <b>nếu trúng thì phải chia với bao nhiêu người</b>, nên cách chọn mặc định là các bộ ít người chọn nhất ' + qm('ua-chuong', 'Số được nhiều người chọn') + '. Các cách còn lại để so sánh. Điểm 0–100 cho biết bộ số hợp với cách chọn đến đâu, không phải khả năng trúng.') +
       '<section class="panel"><div class="form-row"><label class="field"><span>Cách chọn số</span><select id="dx-strat"' + (X.useW ? ' disabled' : '') + '>' + opts + '</select></label>' +
       '<div class="field"><span class="nhan-o">Số bộ</span><div class="seg" role="group" aria-label="Số bộ" data-khoa="dx-count">' + [1, 3, 5, 10, 20].map(function (c) { return '<button type="button" data-count="' + c + '" aria-pressed="' + (X.count === c) + '">' + c + '</button>'; }).join('') + '</div></div>' +
       '<div class="field"><label class="switch"><input type="checkbox" id="dx-div"' + (X.diversify ? ' checked' : '') + '>Các bộ ít trùng nhau</label><p class="goi-y">Bật: các bộ sau tránh trùng số và trùng cặp với bộ trước để phủ được nhiều kết quả hơn.</p></div>' +
@@ -365,7 +358,11 @@
       '<div id="sc-khung" tabindex="-1"><div id="sc-ma" data-tu-ve></div></div><input type="text" id="sc-nums" class="an-chu" data-ten="Bộ số" tabindex="-1" aria-hidden="true" readonly>' +
       '<p class="goi-y">Gõ liền các số, con trỏ tự sang ô kế. Dán cả dãy số cũng được.' + (U.specialPick(g) ? ' Ô vàng là số đặc biệt, có thể để trống.' : '') + '</p>' +
       '<div class="nut-hang" style="margin-top:14px"><button class="btn btn-sm" type="button" id="sc-go">' + U.fa('gauge-high') + 'Chấm điểm</button><button class="btn btn-light btn-sm" type="button" id="sc-xoa">' + U.fa('eraser') + 'Nhập lại</button></div></section><div id="sc-out"></div>' +
-      '<section class="panel">' + head('Các bộ số đã lưu', 'Lưu trên chính máy này (không gửi đi đâu); tự đối chiếu khi có kết quả của kỳ tương ứng.') + '<div id="dx-picks"></div></section>';
+      '<section class="panel">' + head('Các bộ số đã lưu', 'Lưu trên chính máy này (không gửi đi đâu); tự đối chiếu khi có kết quả của kỳ tương ứng.') + '<div id="dx-picks"></div>' +
+      more('Chuyển sang lần cài khác', '<p class="note">Khi thêm lại ứng dụng vào Màn hình chính (để có biểu tượng mới), điện thoại coi đó là ứng dụng mới nên các bộ số đã lưu không đi theo. Sao chép mã ở ứng dụng cũ, rồi dán vào ô này ở ứng dụng mới.</p>' +
+        '<div class="set-actions"><button type="button" class="btn btn-light btn-sm" id="pk-chep">' + U.fa('copy') + '<span>Sao chép mã</span></button></div>' +
+        '<div id="pk-form"><label class="nhan-o" for="pk-ma" style="margin-top:16px">Mã từ ứng dụng cũ</label><textarea class="inp" id="pk-ma" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><p class="goi-y" id="pk-goi"></p>' +
+        '<div class="set-actions"><button type="button" class="btn btn-sm" id="pk-mo">' + U.fa('paste') + 'Khôi phục</button></div></div>').replace('<details class="more"', '<details class="more" id="pk-hop"') + '</section>';
   };
   function proposeUrl() {
     return '/api/propose?game=' + S.game + '&last=' + S.last + '&strategy=' + (X.useW ? 'custom' : X.strat) + '&count=' + X.count + '&seed=' + X.seed + '&diversify=' + (X.diversify ? 1 : 0) +
@@ -376,9 +373,16 @@
   function hon(rec) { return (rec.pHolm != null && rec.pHolm < 0.05) || (rec.aucPHolm != null && rec.aucPHolm < 0.05); }
   // Một dòng nói thẳng cách chọn này đã thử ra sao, đặt trước các bộ số
   function thuDaQua(r) {
-    var rec = r.record, e = r.expected;
-    return '<div class="alert info">' + (rec && e ? 'Thử trên các kỳ đã quay, mỗi vé theo cách này trùng trung bình <b>' + fd(rec.mean, 2) + ' số</b>, chọn bừa là ' + fd(e.hits, 2) + ' số: <b>' + (hon(rec) ? 'khác chọn bừa, cần theo dõi thêm' : 'không hơn chọn bừa') + '</b>.' : 'Cách chọn này chưa được thử trên các kỳ đã quay.') + ' Mọi bộ số có cùng cơ hội trúng.</div>';
+    var rec = r.record, e = r.expected, w = r.worth, s0 = r.sets[0], h = '';
+    if (r.strategy.id === 'rare' && s0 && s0.crowd != null) {
+      h = 'Bộ 1 chỉ có khoảng <b>' + ratio(s0.rival) + '</b> số người chọn so với một bộ trung bình. ' +
+        (w && s0.worth ? 'Kỳ tới một vé như vậy nhận lại trung bình <b>' + tienVe(s0.worth) + '</b>, vé thường là ' + tienVe(w.avg) + '. ' : '') + 'Cơ hội trúng thì vẫn như mọi bộ khác.';
+    } else {
+      h = (rec && e ? 'Thử trên các kỳ đã quay, mỗi vé theo cách này trùng trung bình <b>' + fd(rec.mean, 2) + ' số</b>, chọn bừa là ' + fd(e.hits, 2) + ' số: <b>' + (hon(rec) ? 'khác chọn bừa, cần theo dõi thêm' : 'không hơn chọn bừa') + '</b>.' : 'Cách chọn này chưa được thử trên các kỳ đã quay.') + ' Mọi bộ số có cùng cơ hội trúng.';
+    }
+    return '<div class="alert info">' + h + '</div>';
   }
+  function tienVe(v) { return money(Math.round(v / 10) * 10); }
   function recordHtml(r) {
     var rec = r.record, e = r.expected;
     if (!rec || !e) return '<p class="note" style="margin-top:10px">Cách chọn này chưa có kết quả thử trên các kỳ đã quay.</p>';
@@ -406,24 +410,24 @@
   function setCard(s, i, g, opts) {
     opts = opts || {};
     var k = g.nMain, st = s.structure, sp = s.special ? [s.special] : null;
-    var sc = s.score != null ? Math.round(s.score * 100) : null;
+    var sc = s.score != null ? Math.round(s.score * 100) : null, dong = s.rival;
     var score = sc != null ? CMS.VongDiem.Html(sc, 'điểm', ' data-tip="Điểm theo cách chọn đang dùng: bộ số này hợp với tiêu chí hơn ' + sc + ' trong 100 bộ chọn bừa. KHÔNG phải khả năng trúng."') : '';
     var tp = s.topPairs.length ? 'Cặp trong bộ từng ra cùng nhau nhiều nhất: ' + s.topPairs.map(function (p) { return pad2(p.a) + '–' + pad2(p.b) + ' (' + p.c + ' lần)'; }).join(', ') + '; trung bình một cặp ' + fd(s.pairExpected, 0) + ' lần.' : '';
     return '<div class="set-card lan" style="--b:' + Math.min(i, 4) + '"><div class="set-head"><div><span class="tag">' + (opts.ten || 'Bộ ' + (i + 1)) + '</span><div>' + prevBalls(s.numbers, sp) + '</div></div>' + score + '</div>' +
-      '<div class="set-meta"><span>Tổng <b>' + st.sum + '</b></span><span>Lẻ/chẵn <b>' + st.odd + '/' + (k - st.odd) + '</b></span><span>Nhỏ/lớn <b>' + st.low + '/' + (k - st.low) + '</b></span><span>Cặp liền nhau <b>' + st.consecutive + '</b></span><span>Trùng kỳ trước <b>' + prevCount(s.numbers) + '</b> số</span>' +
-      (s.crowd != null ? '<span data-tip="1,00 = mức trung bình. Dưới 1: các số này ít người chọn, nếu trúng giải lớn thì ít phải chia.">Độ đông người chọn <b>×' + fd(s.crowd, 2) + '</b> ' + qm('ua-chuong', 'Số được nhiều người chọn') + '</span>' : '') + '</div>' +
-      more('Điểm theo ' + s.criteria.length + ' tiêu chí', '<div class="meters">' + s.criteria.map(function (c, j) { return meter(c.name, c.pct, c.hint + ' Hợp hơn ' + fd(c.pct * 100, 0) + ' trong 100 bộ chọn bừa.', j); }).join('') + '</div>' +
+      '<div class="set-meta">' + (dong != null ? '<span class="' + (dong < 0.85 ? 'vang' : dong > 1.2 ? 'dong' : '') + '" data-tip="So với một bộ số trung bình. Dưới 100%: ít người chọn, nếu trúng giải lớn thì ít phải chia.">Người chọn <b>' + ratio(dong) + '</b> mức trung bình</span>' : '') +
+      (s.worth ? '<span data-tip="Tính trung bình ở kỳ tới, đã trừ thuế và tính việc chia giải với người cùng trúng.">Nhận lại <b>' + tienVe(s.worth) + '</b></span>' : '') + '<span>Trùng kỳ trước <b>' + prevCount(s.numbers) + '</b> số</span></div>' +
+      more('Điểm theo ' + s.criteria.length + ' tiêu chí', '<p class="note" style="margin-bottom:12px">Tổng ' + st.sum + '; ' + st.odd + ' lẻ, ' + (k - st.odd) + ' chẵn; ' + st.low + ' số nhỏ, ' + (k - st.low) + ' số lớn; ' + (st.consecutive ? st.consecutive + ' cặp liền nhau' : 'không có cặp liền nhau') + '.</p><div class="meters">' + s.criteria.map(function (c, j) { return meter(c.name, c.pct, c.hint + ' Hợp hơn ' + fd(c.pct * 100, 0) + ' trong 100 bộ chọn bừa.', j); }).join('') + '</div>' +
         '<p class="note" style="margin-top:12px">Mỗi thanh là điểm 0–100 theo một tiêu chí; vạch giữa (50) là ngang một bộ chọn bừa. ' + qm('diem', 'Điểm của bộ số') + '</p>' +
         (tp ? '<p class="note" style="margin-top:8px">' + tp + '</p>' : ''), opts.mo) +
       '<div class="set-actions"><button type="button" class="btn btn-light btn-sm" data-check="' + s.numbers.map(pad2).join(' ') + '" data-sp="' + (s.special || '') + '">' + U.fa('clock-rotate-left') + 'Bộ này từng trúng những kỳ nào</button></div></div>';
   }
   function proposeHtml(r) {
     var g = U.game(), m = r.strategy, cv = r.coverage, ex = r.exact, sim = r.sim;
-    var L0 = lastDraw(), h = '';
+    var L0 = lastDraw(), h = '', nl = r.sets.reduce(function (t, x) { return t + (x.worth || 0); }, 0);
     if (L0) h += '<p class="prev-legend"><span class="ball prev xs" aria-hidden="true"></span><span>Số có chấm vàng đã ra ở kỳ gần nhất (#' + pad5(L0.no) + ', ' + fdate(L0.date) + ').</span></p>';
     h = thuDaQua(r) + h + '<div class="sets">' + r.sets.map(function (s, i) { return setCard(s, i, g); }).join('') + '</div>';
     h += '<section class="panel"><button type="button" class="btn btn-sm" id="dx-save" style="width:100%">' + U.fa('floppy-disk') + 'Lưu để đối chiếu với kỳ #' + pad5(r.nextNo) + '</button>' +
-      '<p class="note" style="margin-top:11px">Chi phí: ' + money(ex.cost) + '. Tính trung bình, các giải cố định trả lại ' + money(ex.expectedFixed) + ', dù chọn số theo cách nào.</p></section>';
+      '<p class="note" style="margin-top:11px">Chi phí ' + money(ex.cost) + (nl ? ', tính trung bình nhận lại khoảng ' + tienVe(nl) + '. Phần lớn số tiền đó nằm ở các giải rất khó trúng, riêng các giải cố định trả lại ' : '. Tính trung bình, các giải cố định trả lại ') + money(ex.expectedFixed) + '.</p></section>';
     h += '<section class="panel">' + head(m.name, esc(m.desc), '<span class="tag">' + esc(m.group) + '</span>') +
       '<p class="note"><b>Hạn chế:</b> ' + esc(m.limit) + '</p>' + recordHtml(r) + '</section>';
     h += '<div class="kpis">' + kpi('Cơ hội giải cao nhất của cả ' + r.sets.length + ' bộ', '1 trên ' + fi(1 / ex.pJackpot), ex.distinct + ' bộ khác nhau, bộ nào cũng có cơ hội như nhau') +
@@ -490,6 +494,7 @@
   }
   function loadPicks() {
     var list = picks(), code = S.game, mine = list.filter(function (p) { return p.game === code; });
+    demMa();
     if (!mine.length) { $('#dx-picks').html('<p class="empty">Chưa lưu bộ số nào cho ' + esc(U.game().label) + '. Bấm "Lưu để đối chiếu" sau khi đề xuất.</p>'); return; }
     U.getJson('/api/picks?data=' + encodeURIComponent(JSON.stringify(mine))).done(function (res) {
       if (S.game !== code) return;
@@ -507,12 +512,62 @@
     }).fail(function (m) { $('#dx-picks').html('<div class="alert error">' + esc(m) + '</div>'); });
   }
 
+  // ---- chuyển các bộ số đã lưu sang lần cài khác: một chuỗi chữ, có mã kiểm để biết dán thiếu hay sai
+  var DAU_MA = 'VL1.', kfMa = null;
+  function maKiem(s) { var h = 7; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 1679616; return ('000' + h.toString(36)).slice(-4); }
+  function dongMa(list) { var s = btoa(unescape(encodeURIComponent(JSON.stringify(list)))); return DAU_MA + maKiem(s) + '.' + s; }
+  function moMa(t) { // -> { list } hoặc { loi }
+    t = String(t || '').replace(/\s+/g, '');
+    if (!t) return { loi: 'Dán mã đã sao chép từ ứng dụng cũ.', trong: true };
+    var m = /^VL1\.([0-9a-z]{4})\.([A-Za-z0-9+\/=]+)$/.exec(t), list;
+    if (!m) return { loi: t.indexOf(DAU_MA) === 0 ? 'Mã bị thiếu. Hãy sao chép lại toàn bộ mã.' : 'Đây không phải mã của ứng dụng này. Mã bắt đầu bằng "VL1."' };
+    if (maKiem(m[2]) !== m[1]) return { loi: 'Mã bị thiếu hoặc sai ký tự. Hãy sao chép lại toàn bộ mã.' };
+    try { list = JSON.parse(decodeURIComponent(escape(atob(m[2])))); } catch (e) { return { loi: 'Không đọc được mã này.' }; }
+    list = (Array.isArray(list) ? list : []).filter(function (p) {
+      var g = p && S.games.filter(function (x) { return x.code === p.game; })[0];
+      return g && /^[\w-]{1,40}$/.test(p.id) && p.forNo > 0 && p.forNo % 1 === 0 && Array.isArray(p.sets) && p.sets.length > 0 && p.sets.length <= 200 && p.sets.every(function (s) {
+        var a = s && s.numbers;
+        return Array.isArray(a) && a.length === g.nMain && a.every(function (n, i) { return n % 1 === 0 && n >= 1 && n <= g.max && a.indexOf(n) === i; }) && (s.special == null || (s.special % 1 === 0 && s.special >= 1 && s.special <= g.bonusMax));
+      });
+    });
+    return list.length ? { list: list } : { loi: 'Mã không có bộ số nào dùng được.' };
+  }
+  function moiTrongMa(list) { var co = picks().map(function (p) { return p.id; }); return list.filter(function (p) { return co.indexOf(p.id) < 0; }); }
+  function xetMa() {
+    var o = $('#pk-ma')[0]; if (!o || !kfMa) return;
+    var r = moMa(o.value), moi = r.list ? moiTrongMa(r.list).length : 0;
+    kfMa.kiem.CapNhat(); baoNgay(kfMa, o, o, r.trong ? '' : r.loi || '');
+    $('#pk-goi').text(r.list ? 'Mã có ' + r.list.length + ' lần lưu' + (moi === r.list.length ? '.' : moi ? ', ' + moi + ' lần chưa có trên máy này.' : ', tất cả đã có trên máy này.') : r.trong ? 'Chạm giữ vào ô rồi chọn Dán.' : '');
+  }
+  function dungOMa() {
+    kfMa = { kiem: CMS.KiemForm.Tao({ form: '#pk-form', quyTac: { '#pk-ma': function () { return moMa($('#pk-ma').val()).loi || ''; } } }), ma: 'kf' + CMS.KiemForm.Dem };
+    demMa(); xetMa();
+  }
+  function demMa() { var n = picks().length; $('#pk-chep').prop('disabled', !n).find('span').text(n ? 'Sao chép mã (' + n + ' lần lưu)' : 'Chưa có bộ số nào để sao chép'); }
+  function chepMa() {
+    var t = dongMa(picks()), xong = function () { U.toast('success', 'Đã sao chép mã. Mở ứng dụng mới, vào Đề xuất, dán vào ô "Mã từ ứng dụng cũ".'); };
+    var tay = function () { // trình duyệt không cho ghi bộ nhớ tạm: đặt mã vào ô và bôi đen để tự chép
+      var o = $('#pk-ma').val(t)[0]; o.focus(); o.setSelectionRange(0, t.length);
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      if (ok) { o.blur(); $(o).val(''); xong(); } else U.toast('info', 'Mã đã được bôi đen, hãy chọn Sao chép.');
+      xetMa();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(xong, tay); else tay();
+  }
+  function khoiPhuc() {
+    if (!kfMa || !kfMa.kiem.Kiem()) return;
+    var moi = moiTrongMa(moMa($('#pk-ma').val()).list), het = moi.concat(picks()).sort(function (a, b) { return parseInt(b.id, 10) - parseInt(a.id, 10); });
+    if (moi.length && !savePicks(het)) { U.toast('error', 'Máy không cho lưu, chưa khôi phục được.'); return; }
+    U.toast(moi.length ? 'success' : 'info', moi.length ? 'Đã khôi phục ' + moi.length + ' lần lưu.' : 'Các bộ số trong mã đều đã có trên máy này.');
+    $('#pk-ma').val('').blur(); xetMa(); demMa(); loadPicks();
+  }
+
   /* ============================================================ TỐI ƯU NHIỀU VÉ */
   U.render['nhieu-ve'] = function () {
-    var opts = '<option value="">Không ưu tiên số nào (chỉ cần phủ rộng)</option>' + strategies().filter(function (s) { return s.id !== 'random' && s.id !== 'balanced'; }).map(function (s) {
-      return '<option value="' + s.id + '"' + (s.id === X.pfStrat ? ' selected' : '') + '>Ưu tiên số theo: ' + esc(s.name) + '</option>';
-    }).join('');
-    return U.howto('Nhập số tiền định mua. Ứng dụng chia thành vé 10.000đ theo ba cách rồi cho máy quay thử nhiều kỳ để so sánh. Ba cách có <b>cùng cơ hội giải cao nhất và cùng số tiền nhận lại trung bình</b>; khác nhau ở chỗ bao lâu mới có vé trúng và mỗi lần trúng bao nhiêu vé ' + qm('do-phu', 'Phủ rộng') + '.') + '<section class="panel" id="pf-form"><div class="form-row"><div class="field"><label class="nhan-o" for="pf-budget">Số tiền mua vé</label><div class="inp-dv"><input class="inp" type="text" inputmode="numeric" autocomplete="off" id="pf-budget" data-ten="Số tiền mua vé" value="' + fi(X.budget) + '"></div><p class="goi-y" id="pf-goi"></p>' +
+    var tuy = strategies().filter(function (s) { return s.id !== 'random' && s.id !== 'balanced'; }).map(function (s) { return { id: s.id, ten: s.name }; });
+    tuy.splice(1, 0, { id: '', ten: 'Không ưu tiên số nào' });
+    var opts = tuy.map(function (s) { return '<option value="' + s.id + '"' + (s.id === X.pfStrat ? ' selected' : '') + '>' + esc(s.ten) + '</option>'; }).join('');
+    return U.howto('Nhập số tiền định mua. Ứng dụng chia thành vé 10.000đ theo ba cách rồi cho máy quay thử nhiều kỳ để so sánh. Ba cách có <b>cùng cơ hội trúng giải cao nhất</b>; khác nhau ở chỗ bao lâu mới có vé trúng, mỗi lần trúng bao nhiêu vé ' + qm('do-phu', 'Phủ rộng') + ' và có phải chia giải với nhiều người không ' + qm('ua-chuong', 'Số được nhiều người chọn') + '.') + '<section class="panel" id="pf-form"><div class="form-row"><div class="field"><label class="nhan-o" for="pf-budget">Số tiền mua vé</label><div class="inp-dv"><input class="inp" type="text" inputmode="numeric" autocomplete="off" id="pf-budget" data-ten="Số tiền mua vé" value="' + fi(X.budget) + '"></div><p class="goi-y" id="pf-goi"></p>' +
       '<div class="seg" id="pf-nhanh" role="group" aria-label="Chọn nhanh số tiền" data-khoa="pf-nhanh" style="margin-top:9px">' + [50000, 100000, 200000, 500000].map(function (v) { return '<button type="button" data-tien="' + v + '" aria-pressed="' + (v === X.budget) + '">' + fi(v / 1000) + 'k</button>'; }).join('') + '</div></div>' +
       '<label class="field"><span>Ưu tiên số</span><select id="pf-strat">' + opts + '</select></label>' +
       '<div class="nut-hang"><button class="btn btn-sm" type="button" id="pf-go">' + U.fa('calculator') + 'Tính phương án</button><button class="btn btn-light btn-sm" type="button" id="pf-again">' + U.fa('shuffle') + 'Cách khác</button></div></div></section>' +
@@ -554,31 +609,33 @@
     load('/api/portfolio?game=' + S.game + '&n=' + n + '&strategy=' + X.pfStrat + '&seed=' + X.pfSeed, '#pf-out', function (r) { X.pf = r; return portfolioHtml(r); }, 'bo');
   }
   function portfolioHtml(r) {
-    var g = U.game(), v0 = r.variants[0];
-    var h = '<div class="kpis k3">' + kpi('Số vé', fi(r.n), 'chi phí ' + money(r.cost)) + kpi('Cơ hội giải cao nhất', '1 trên ' + fi(1 / v0.exact.pJackpot), 'như nhau với mọi cách mua ' + r.n + ' vé khác nhau') +
-      kpi('Các giải cố định trả lại trung bình', money(Math.round(v0.exact.expectedFixed)), 'trên ' + money(r.cost) + ' bỏ ra, như nhau ở cả ba cách') + '</div>';
-    h += '<div class="grid-3">' + r.variants.map(function (v) {
+    var g = U.game(), v0 = r.variants[0], co = v0.worth != null;
+    var nhat = function (f) { return Math.max.apply(null, r.variants.map(f)); }, any = nhat(function (v) { return v.sim.pAny; }), tien = nhat(function (v) { return v.worth || 0; });
+    var chiTiet = function (v) {
       var c = v.coverage, s = v.sim, wd = s.winnersDist, three = 0;
       for (var i = 3; i < wd.length; i++) three += wd[i];
-      return '<section class="panel">' + head(v.name, esc(v.note)) + '<div class="facts">' +
-        fact('Kỳ có ít nhất 1 vé trúng', '<b>' + fpct(s.pAny) + '</b>') +
-        fact('Số được phủ', c.numbers + ' / ' + c.numbersTotal) + fact('Cặp số được phủ', fi(c.pairs) + ' <span class="muted">(' + fpct(c.pairsPct) + ')</span>') +
+      return more('Chi tiết', '<div class="facts">' + fact('Số được phủ', c.numbers + ' / ' + c.numbersTotal) + fact('Cặp số được phủ', fi(c.pairs) + ' <span class="muted">(' + fpct(c.pairsPct) + ')</span>') +
         (c.specialsTotal ? fact('Số đặc biệt được phủ', c.specials + ' / ' + c.specialsTotal) : '') +
-        fact('Hai vé trùng nhau (trung bình / nhiều nhất)', fd(c.meanOverlap, 1) + ' / ' + c.maxOverlap + ' số') +
-        fact('Số vé khác nhau', c.distinct + (c.duplicates ? ' (' + c.duplicates + ' vé trùng)' : '')) +
+        fact('Hai vé trùng nhau (trung bình / nhiều nhất)', fd(c.meanOverlap, 1) + ' / ' + c.maxOverlap + ' số') + (c.duplicates ? fact('Số vé khác nhau', c.distinct + ' (' + c.duplicates + ' vé trùng)') : '') +
         fact('Kỳ có đúng 1 vé trúng', fpct(wd[1] || 0)) + fact('Kỳ có 2 vé trúng', fpct(wd[2] || 0)) + fact('Kỳ có từ 3 vé trúng', fpct(three)) +
-        fact('Tiền trúng trung bình mỗi kỳ', money(Math.round(s.meanPrize))) + fact('Mức dao động của tiền trúng', money(Math.round(s.sdPrize)), 'tech') + '</div>' +
-        more('Xem ' + v.tickets.length + ' vé', '<div class="mini-list">' + v.tickets.map(function (t) { return '<div>' + ballsHtml(t.numbers, t.special ? [t.special] : null, 'sm') + '</div>'; }).join('') + '</div>') +
-        '<div class="set-actions"><button type="button" class="btn btn-light btn-sm" data-pf-save="' + v.id + '">' + U.fa('floppy-disk') + 'Lưu các vé này để đối chiếu</button></div></section>';
+        (v.rival != null ? fact('Số người chọn, so với vé trung bình', ratio(v.rival)) : '') + fact('Tiền trúng trung bình khi quay thử', money(Math.round(s.meanPrize))) + fact('Mức dao động của tiền trúng', money(Math.round(s.sdPrize)), 'tech') + '</div>');
+    };
+    var ve = function (v) { return '<div class="mini-list ve-ds">' + v.tickets.map(function (t) { return '<div>' + ballsHtml(t.numbers, t.special ? [t.special] : null, 'sm') + '</div>'; }).join('') + '</div>'; };
+    var luu = function (v, cls) { return '<div class="set-actions"><button type="button" class="btn btn-sm' + cls + '" data-pf-save="' + v.id + '">' + U.fa('floppy-disk') + 'Lưu ' + r.n + ' vé này để đối chiếu</button></div>'; };
+    var h = '<section class="panel">' + head(fi(r.n) + ' vé, ' + money(r.cost), 'Cơ hội trúng giải cao nhất là 1 trên ' + fi(1 / v0.exact.pJackpot) + ', như nhau với mọi cách mua ' + r.n + ' vé khác nhau.') +
+      table(['Cách mua', { h: 'Có vé trúng', r: 1 }].concat(co ? [{ h: 'Nhận lại', r: 1 }] : []), r.variants.map(function (v) {
+        return ['<b>' + esc(v.name.replace(/ \(.*/, '')) + '</b>', { v: '<b>' + fpct(v.sim.pAny) + '</b>', c: v.sim.pAny >= any - 0.004 ? 'tot' : '' }].concat(co ? [{ v: '<b>' + tienVe(v.worth) + '</b>', c: v.worth >= tien * 0.998 ? 'tot' : '' }] : []);
+      }), '', 'gon') + '<p class="note" style="margin-top:10px">"Có vé trúng" là tỷ lệ kỳ có ít nhất một vé trúng, máy quay thử ' + fi(r.sims) + ' kỳ ' + qm('mo-phong', 'Mô phỏng') + '.' +
+      (co ? ' "Nhận lại" là mức trung bình ở kỳ tới sau thuế; riêng các giải cố định trả lại ' + money(Math.round(v0.exact.expectedFixed)) + ', cách nào cũng vậy.' : '') + '</p></section>';
+    h += '<div class="grid-3">' + r.variants.map(function (v, i) {
+      return '<section class="panel">' + head(v.name, esc(v.note)) + (i || v.tickets.length > 20 ? more('Xem ' + v.tickets.length + ' vé', ve(v)) : ve(v)) + chiTiet(v) + luu(v, i ? ' btn-light' : '') + '</section>';
     }).join('') + '</div>';
-    h += '<p class="note">"Kỳ có ít nhất 1 vé trúng" tính bằng cách cho máy quay thử ' + fi(r.sims) + ' kỳ ' + qm('mo-phong', 'Mô phỏng') + '. Phủ rộng trúng thường xuyên hơn; tập trung hiếm trúng hơn nhưng khi trúng thì nhiều vé cùng trúng. ' +
-      (U.specialPick(g) ? 'Với ' + esc(g.label) + ', mua ' + g.bonusMax + ' vé mang đủ ' + g.bonusMax + ' số đặc biệt khác nhau thì kỳ nào cũng có ít nhất một vé trúng (ít nhất là giải Khuyến Khích).' : '') + '</p>';
-    return h;
+    return h + (U.specialPick(g) ? '<p class="note">Với ' + esc(g.label) + ', mua ' + g.bonusMax + ' vé mang đủ ' + g.bonusMax + ' số đặc biệt khác nhau thì kỳ nào cũng có ít nhất một vé trúng (ít nhất là giải Khuyến Khích).</p>' : '');
   }
 
   /* ============================================================ KIỂM CHỨNG (BACKTEST) */
   U.render['kiem-chung'] = function () { return '<div id="bt-body"></div>'; };
-  function loadBacktest() { load('/api/insight?game=' + S.game, '#bt-body', function (ins) { X.ins = ins; return backtestHtml(ins.backtest); }); }
+  function loadBacktest() { load('/api/insight?game=' + S.game, '#bt-body', function (ins) { X.ins = ins; return doanDuocHtml(ins) + backtestHtml(ins.backtest); }); }
   // Đường tích lũy: mỗi điểm là tổng số quả trùng tính từ kỳ đầu, so với chọn bừa; dải nền là nơi 95% người chọn bừa rơi vào
   function curveKhoang(bt) {
     var s = bt.strategies.filter(function (o) { return o.id === X.curve; })[0] || bt.strategies[0], n = s.curve.length, bien = bt.baseline.envelope;
@@ -593,6 +650,22 @@
         return { nhan: 'Sau ' + fi(d.k) + ' kỳ đã thử', gia: (d.y >= 0 ? '+' : '−') + fd(Math.abs(d.y), 1) + ' số trùng', dam: ngoai ? (d.y > 0 ? 'trên dải nền' : 'dưới dải nền') : 'trong dải nền', phu: 'dải nền: ±' + fd(d.hi, 0) + ' số', the: 'kỳ thử ' + fi(d.k) };
       }
     }, 320) + '<div class="legend"><span><span class="sw" style="background:var(--den)"></span><span id="bt-curve-ten">' + esc(stratTen(bt)) + '</span></span><span><span class="sw" style="background:var(--band)"></span>Nơi 95% người chọn bừa rơi vào</span></div>';
+  }
+  // Hai thanh cùng thước: cách đơn giản và cách đang dùng, thanh ngắn hơn là sát hơn
+  function ss2(ten, cu, moi, chu, tenCu) {
+    var m = Math.max(cu, moi);
+    return '<div class="ss2"><h3>' + ten + '</h3><div class="ss2-d"><span>' + tenCu + '</span><i style="--v:' + (cu / m).toFixed(3) + '"></i><b>' + chu(cu) + '</b></div>' +
+      '<div class="ss2-d moi"><span>Ứng dụng</span><i style="--v:' + (moi / m).toFixed(3) + '"></i><b>' + chu(moi) + '</b></div></div>';
+  }
+  function doanDuocHtml(ins) {
+    var f = ins.forecast, p = ins.popularity, c = p && p.check, g = U.game(); if (!f) return '';
+    var pc = function (v) { return fd(v * 100, 1) + '%'; }, ds = f.recent.slice(-8).reverse(), ten = g.code === '535' ? 'Độc Đắc' : g.code === '655' ? 'Jackpot 1' : 'Jackpot';
+    return '<section class="panel">' + head('Những gì đoán trước được', 'Trung bình dự báo lệch bao nhiêu, thử trên ' + fi(f.draws) + ' kỳ gần nhất, kỳ nào cũng chỉ dùng dữ liệu có trước nó. Thanh càng ngắn càng sát ' + qm('uoc-tinh', 'Số dự báo') + '.') +
+      ss2(ten + ' của kỳ tới', f.jackpot.simple, f.jackpot.err, gonTien, 'Cộng mức tăng thường thấy') + ss2('Số vé sẽ bán ra', f.tickets.simple, f.tickets.err, pc, 'Lấy mức gần đây') +
+      (c ? ss2('Số vé trúng ' + esc(c.tier) + ', khi biết bộ số vừa ra', c.errFlat, c.err, pc, 'Coi như chọn đều') : '') +
+      more('Dự báo và thực tế ' + ds.length + ' kỳ gần nhất', table(['Kỳ', { h: 'Dự báo', r: 1 }, { h: 'Thật', r: 1 }, { h: 'Lệch', r: 1 }], ds.map(function (x) {
+        var d = (x[2] - x[1]) / 1e9; return ['#' + pad5(x[0]), fd(x[2] / 1e9, 2) + ' tỷ', '<b>' + fd(x[1] / 1e9, 2) + '</b> tỷ', (d >= 0 ? '+' : '−') + fd(Math.abs(d), 2)];
+      }), '', 'gon')) + '</section><h2 class="ngan">Số nào sẽ ra thì không đoán được</h2>';
   }
   function stratTen(bt) { return (bt.strategies.filter(function (o) { return o.id === X.curve; })[0] || bt.strategies[0]).name + ': số quả trùng cộng dồn, so với chọn bừa'; }
   function backtestHtml(bt) {
@@ -660,7 +733,7 @@
     h += '<div class="kpis">' + kpi('Số vé khác nhau có thể mua', fi(pr.total), 'vé nào cũng có cơ hội như nhau') + kpi('Trúng một giải bất kỳ', '1 trên ' + fd(1 / pr.pAny, 1), 'tức ' + fpct(pr.pAny) + ' số vé') +
       kpi('Trung bình 1 vé nhận lại', back(ev.net.ratio), 'trên vé 10.000đ ở kỳ tới, đã trừ thuế và tính việc chia giải') +
       kpi('Hòa vốn khi giải cao nhất', ev.breakEvenNet ? '≈ ' + U.moneyParts(ev.breakEvenNet).join(' <i class="dv">') + '</i>' : 'không đạt được', 'đã tính thuế và việc nhiều người cùng trúng ' + qm('hoa-von', 'Hòa vốn')) + '</div>';
-    h += '<section class="panel">' + head('Cơ hội trúng từng giải', 'Giá trị giải tích lũy của kỳ tới là ' + term('uoc-tinh', 'số ước tính') + '; số vé bán ra ước tính khoảng ' + fi(fc.tickets) + ' vé mỗi kỳ.') +
+    h += '<section class="panel">' + head('Cơ hội trúng từng giải', 'Giá trị giải tích lũy của kỳ tới là ' + term('uoc-tinh', 'số dự báo') + ', theo khoảng ' + U.soVe(fc.tickets) + ' sẽ bán ra.') +
       '<div class="recent">' + pr.tiers.map(function (t, i) {
         return '<div class="ky"><div class="ky-id"><b>' + esc(t.name) + '</b>' + (t.jackpot ? ' <i class="tag">tích lũy</i>' : '') + '<span>1 trên ' + fi(t.oneIn) + '</span></div><div class="ky-tien">' + moneyShort(ev.net.parts[i].value) + '<span>góp ' + money(Math.round(ev.net.parts[i].ev)) + '</span></div>' +
           '<p class="note tech" style="grid-column:1/-1">Số vé trúng: ' + fi(t.ways) + ' / ' + fi(pr.total) + '; xác suất ' + fprob(t.p) + '</p></div>';
@@ -676,14 +749,15 @@
       h += '<section class="panel">' + head('Kỳ chia giải ' + qm('chia-giai', 'Kỳ chia giải'), 'Khi Độc Đắc vượt ' + moneyShort(st.over) + ' mà chưa ai trúng, kỳ quay ' + esc(st.rollTime.replace(':00', 'h')) + ' ngày hôm sau là kỳ chia giải: nếu vẫn không ai trúng Độc Đắc thì toàn bộ Độc Đắc chia cho các giải dưới (Nhất 1/3; Nhì, Ba, Tư, Năm mỗi giải 1/6).') +
         (st.pending ? '<div class="callout" style="margin-bottom:14px"><h3>Sắp tới: ' + esc(st.rollTime.replace(':00', 'h')) + ' ngày ' + fdate(st.rollDate) + ', kỳ #' + pad5(st.rollNo) + '</h3><p>Còn ' + st.drawsLeft + ' kỳ nữa. Độc Đắc hiện tại ' + moneyShort(st.jackpot) +
           '. Kỳ đó chỉ thành kỳ chia giải nếu từ giờ đến lúc đó không ai trúng Độc Đắc.</p></div>' : '<p class="note" style="margin-bottom:12px">Hiện chưa có kỳ chia giải nào sắp tới. Độc Đắc đang ở ' + moneyShort(st.jackpot) + '.</p>') +
-        '<div class="facts">' + fact('Số kỳ chia giải đã có', (rs.count || 0) + ' <span class="muted">(' + (rs.rolled || 0) + ' kỳ thật sự chia, còn lại có người trúng Độc Đắc trước)</span>') +
-        fact('Ở các kỳ đó, 1 vé nhận lại trung bình', back(hs.meanRatioRoll) + ' <span class="muted">(kỳ thường: ' + back(hs.meanRatioNormal) + ')</span>') +
-        fact('Số vé bán ra gần đây ở kỳ chia giải', fi(rs.tickets || 0) + ' vé <span class="muted">(kỳ thường: ' + fi(fc.tickets) + ' vé)</span>') + '</div>';
+        '<div class="facts">' + (rs.count ? fact('Số kỳ chia giải đã có', rs.count, '', rs.rolled + ' kỳ chia xuống các giải dưới, ' + (rs.count - rs.rolled) + ' kỳ có người trúng Độc Đắc') +
+          fact('Kỳ mà một vé 10.000đ đáng giá trên 10.000đ', '<b>' + rs.above1 + ' / ' + rs.count + '</b>', '', 'tính trung bình mọi vé, chưa trừ thuế') +
+          fact('Thấp nhất đến cao nhất', back(rs.min) + ' đến ' + back(rs.max)) + fact('8 kỳ gần đây', back(Math.min.apply(null, rs.recent.map(function (x) { return x.ratio; }))) + ' đến ' + back(Math.max.apply(null, rs.recent.map(function (x) { return x.ratio; }))), '', 'bán trung bình ' + U.soVe(rs.recent.reduce(function (t, x) { return t + x.tickets; }, 0) / rs.recent.length) + ' mỗi kỳ; càng đông người mua thì càng thấp') : '') +
+        fact('Kỳ thường, một vé nhận lại', back(hs.meanRatioNormal)) + '</div>';
       if (pr.rollScenarios) {
-        h += '<h3 style="margin-top:18px">Kỳ chia giải sắp tới: 1 vé 10.000đ nhận lại bao nhiêu</h3><p class="note" style="margin:6px 0 10px">Phụ thuộc số vé bán ra: càng nhiều người mua thì phần chia cho mỗi vé càng nhỏ. Độc Đắc trước kỳ đó ước ' + moneyShort(pr.rollBefore) + ', cộng thêm khoảng ' + ratio(rs.rate || 0.37) + ' tiền bán vé của chính kỳ đó.</p>' +
-          table([{ h: 'Số vé bán ra', r: 1 }, { h: 'Độc Đắc', r: 1 }, { h: 'Khả năng không ai trúng Độc Đắc', r: 1 }, { h: 'Nhận lại, chưa trừ thuế', r: 1 }, { h: 'Nhận lại, sau thuế', r: 1 }], pr.rollScenarios.map(function (s) {
-            return [fi(s.tickets), moneyShort(s.jackpot), fpct(s.pNoJackpot), { v: back(s.ratio), c: s.ratio >= 1 ? 'hot-1' : '' }, { v: back(s.net), c: s.net >= 1 ? 'hot-1' : '' }];
-          }), '', 'hai nhan1') + '<p class="note" style="margin-top:8px">Ô tô màu: nhận lại từ 10.000đ trở lên, tức tính trung bình là có lãi.</p>';
+        h += '<h3 style="margin-top:18px">' + (fc.rollNext ? 'Kỳ chia giải sắp tới' : 'Khi có kỳ chia giải') + ': một vé nhận lại bao nhiêu</h3><p class="note" style="margin:6px 0 10px">Càng nhiều người mua thì phần chia cho mỗi vé càng nhỏ. Tính với Độc Đắc ' + moneyShort(pr.rollBefore) + ' lúc mở bán, sau thuế.' + (fc.rollNext ? ' Dòng đậm là mức dự báo.' : '') + '</p>' +
+          table(['Số vé bán ra', { h: 'Độc Đắc', r: 1 }, { h: 'Một vé nhận lại', r: 1 }, { h: 'Không ai trúng Độc Đắc', r: 1, t: 1 }], pr.rollScenarios.map(function (s) {
+            var b = s.expected; return [(b ? '<b>' : '') + U.soVe(s.tickets).replace(' vé', '') + (b ? '</b>' : ''), moneyShort(s.jackpot).replace(' đồng', ''), { v: '<b>' + back(s.net) + '</b>', c: s.net >= 1 ? 'hot-1' : '' }, fpct(s.pNoJackpot)];
+          }), '', 'gon') + '<p class="note" style="margin-top:8px">Ô tô màu: từ 10.000đ trở lên. Bộ số ít người chọn được chia nhiều hơn mức này, vì ít người cùng trúng.</p>';
       }
       h += '<p class="note" style="margin-top:12px">Nhận lại trung bình cao không có nghĩa là dễ có lãi: phần lớn số tiền nằm ở các giải rất khó trúng, nên đa số người mua ít vé vẫn lỗ. Phần "Chỉ mua ở kỳ chia giải" ở mục Kiểm chứng cho thấy kết quả khi thử thật trên các kỳ đã quay.</p></section>';
     }
@@ -695,15 +769,15 @@
     var ds = pr.history.series.map(function (r) { return { y: Math.min(r[1], 3), r: r[1], no: r[0], danhDau: !!r[2], jp: r[3], ve: r[4], ngay: r[5] }; }), marks = ds.filter(function (d) { return d.danhDau; });
     var khoang = [{ ten: 'Tất cả', diem: ds }]; [300, 100, 30].forEach(function (n) { if (ds.length > n) khoang.push({ ten: n + ' kỳ', diem: ds.slice(-n) }); });
     var best = hs.best.slice(0, 8);
-    h += '<section class="panel">' + head('Mỗi kỳ đã quay, 1 vé nhận lại bao nhiêu', 'Tính từ bảng giải thật và số vé bán ra ước tính của từng kỳ (chưa trừ thuế). Vạch đứt là 10.000đ, mức hòa vốn.' + (marks.length ? ' Chấm vàng là kỳ chia giải.' : '')) +
+    h += '<section class="panel">' + head('Mỗi kỳ đã quay, 1 vé nhận lại bao nhiêu', 'Tính từ bảng giải thật và đúng số vé đã bán của từng kỳ (chưa trừ thuế) ' + qm('so-ve', 'Số vé bán ra') + '. Vạch đứt là 10.000đ, mức hòa vốn.' + (marks.length ? ' Chấm vàng là kỳ chia giải.' : '')) +
       VLHU.Cho('BieuDoDuong', { tieuDe: 'Số tiền nhận lại trên vé 10.000đ theo từng kỳ', khoang: khoang, moc: 1, tuKhong: true, truc: function (v) { return v ? fi(v * 10) + 'k' : '0'; },
-        doc: function (d) { return { nhan: 'Kỳ #' + pad5(d.no) + ', ' + fdate(d.ngay) + (d.danhDau ? ', kỳ chia giải' : ''), gia: back(d.r), dam: d.r >= 1 ? 'từ mức hòa vốn trở lên' : 'dưới mức hòa vốn', phu: 'giải cao nhất ' + moneyShort(d.jp) + ', khoảng ' + fi(d.ve) + ' vé', the: fdate(d.ngay), mau: d.r >= 1 ? 'up' : '' }; }
+        doc: function (d) { return { nhan: 'Kỳ #' + pad5(d.no) + ', ' + fdate(d.ngay) + (d.danhDau ? ', kỳ chia giải' : ''), gia: back(d.r), dam: d.r >= 1 ? 'từ mức hòa vốn trở lên' : 'dưới mức hòa vốn', phu: 'giải cao nhất ' + moneyShort(d.jp) + ', bán ' + fi(d.ve) + ' vé', the: fdate(d.ngay), mau: d.r >= 1 ? 'up' : '' }; }
       }, 320) +
       '<div class="kpis" style="margin-top:16px">' + kpi('Trung bình mọi kỳ', back(hs.meanRatio), 'trên vé 10.000đ, ' + fi(hs.draws) + ' kỳ') + kpi('Số kỳ nhận lại từ 10.000đ', fi(hs.above1), 'trong ' + fi(hs.draws) + ' kỳ') +
-      kpi('Tỷ lệ trả thưởng thực tế', ratio(hs.payout), 'tổng tiền trả thưởng / tiền bán vé ước tính (quy định: 55%)') + kpi('Vé bán ra gần đây', fi(hs.meanTickets), 'trung bình mỗi kỳ, 30 kỳ gần nhất') + '</div>' +
+      kpi('Tỷ lệ trả thưởng thực tế', ratio(hs.payout), 'tổng tiền đã trả thưởng / tiền bán vé (quy định: 55%)') + kpi('Vé bán ra gần đây', fi(hs.meanTickets), 'trung bình mỗi kỳ, 30 kỳ gần nhất') + '</div>' +
       '<h3 style="margin:20px 0 4px">Những kỳ nhận lại nhiều nhất</h3>' + kyTot(best.slice(0, 4)) + (best.length > 4 ? more('Xem thêm ' + (best.length - 4) + ' kỳ', kyTot(best.slice(4))) : '') + '</section>';
-    h += '<section class="panel">' + head('Mua nhiều vé khác nhau', 'Cơ hội giải cao nhất tăng đúng theo số vé khác nhau. Cột "ít nhất 1 vé trúng" là khi các vé chọn bừa; mục Tối ưu nhiều vé cho thấy cách mua phủ rộng làm con số này cao hơn.') +
-      table(['Số vé', { h: 'Giải cao nhất', r: 1 }, { h: 'Ít nhất 1 vé trúng', r: 1 }, { h: 'Số vé trúng trung bình', r: 1 }], pr.multi.map(function (m) {
+    h += '<section class="panel">' + head('Mua nhiều vé khác nhau', 'Cơ hội giải cao nhất tăng đúng theo số vé khác nhau. Cột "có vé trúng" là cơ hội có ít nhất 1 vé trúng khi các vé chọn bừa; mục Tối ưu nhiều vé cho thấy cách mua phủ rộng làm con số này cao hơn.') +
+      table(['Số vé', { h: 'Giải cao nhất', r: 1 }, { h: 'Có vé trúng', r: 1 }, { h: 'Số vé trúng trung bình', r: 1, t: 1 }], pr.multi.map(function (m) {
         return ['<b>' + fi(m.n) + '</b><br><span class="muted small">' + money(m.cost) + '</span>', '1 trên ' + fi(1 / m.pJackpot), fpct(m.pAny), fd(m.prizes, 2)];
       }), '', 'gon') + '</section>';
     if (ins && ins.popularity) h += popularityHtml(ins.popularity, g, fc.tickets, pr);
@@ -712,30 +786,33 @@
   function kyTot(ds) {
     return '<div class="recent">' + ds.map(function (b) {
       return '<div class="ky"><div class="ky-id"><b>#' + pad5(b.no) + '</b>' + (b.rolldown ? ' <i class="tag won">chia giải</i>' : b.jackpotWon ? ' <i class="tag">có người trúng</i>' : '') + '<span>' + fdate(b.date) + '</span></div><div class="ky-tien">' + back(b.ratio) + '<span>1 vé nhận lại</span></div>' +
-        '<p class="note" style="grid-column:1/-1">Giải cao nhất ' + moneyShort(b.jackpot) + ', bán khoảng ' + fi(b.tickets) + ' vé</p></div>';
+        '<p class="note" style="grid-column:1/-1">Giải cao nhất ' + moneyShort(b.jackpot) + ', bán ' + (b.exact ? '' : 'khoảng ') + fi(b.tickets) + ' vé</p></div>';
     }).join('') + '</div>';
   }
   function popularityHtml(p, g, tickets, pr) {
-    var cells = p.numbers.map(function (x) {
-      var z = Math.log(x.index) / 0.07; // thang màu: mỗi nấc ~7% độ ưa chuộng
-      return { n: x.n, val: '×' + fd(x.index, 2), cls: U.heatClass(z), tip: '<b>Số ' + pad2(x.n) + '</b><br>Được chọn ×' + fd(x.index, 2) + ' so với mức trung bình (thường từ ×' + fd(x.lo, 2) + ' đến ×' + fd(x.hi, 2) + ')<br>' + (x.q < 0.05 ? 'Khác mức trung bình một cách rõ ràng' : 'Chưa đủ chắc chắn là khác mức trung bình') };
+    var c = p.check, k = g.nMain, cells = p.numbers.map(function (x) {
+      return { n: x.n, val: '×' + fd(x.index, 2), cls: U.heatClass(Math.log(x.index) / 0.035), tip: '<b>Số ' + pad2(x.n) + '</b><br>Được chọn ×' + fd(x.index, 2) + ' so với mức trung bình (thường từ ×' + fd(x.lo, 2) + ' đến ×' + fd(x.hi, 2) + ')<br>' + (x.q < 0.05 ? 'Khác mức trung bình một cách rõ ràng' : 'Chưa đủ chắc chắn là khác mức trung bình') };
     });
-    var srt = p.numbers.slice().sort(function (a, b) { return b.index - a.index; }), k = g.nMain;
-    var lam = tickets * pr.tiers[0].p, share = function (c) { var l = lam * c; return l > 1e-9 ? (1 - Math.exp(-l)) / l : 1; };
-    var stable = p.halvesCorr >= 0.3 && p.oosCorr >= 0.3;
-    var h = '<section class="panel">' + head('Số nào được nhiều người chọn ' + qm('ua-chuong', 'Số được nhiều người chọn'), 'Ước lượng từ số người trúng thật của ' + fi(p.draws) + ' kỳ: kỳ nào ra các số được nhiều người chọn thì có nhiều vé trúng giải nhỏ hơn bình thường. ×1,00 là mức trung bình; ×1,20 là được chọn nhiều hơn 20%. Điều này không đổi cơ hội trúng, chỉ đổi việc phải chia giải lớn.') +
-      grid(cells) + HEAT_LEGEND +
-      '<div class="hai-ds">' + numList('Được chọn nhiều nhất', srt.slice(0, 6), function (x) { return '<b class="num">×' + fd(x.index, 2) + '</b> <span class="muted">thường từ ×' + fd(x.lo, 2) + ' đến ×' + fd(x.hi, 2) + '</span>'; }) +
-      numList('Ít người chọn nhất', srt.slice(-6).reverse(), function (x) { return '<b class="num">×' + fd(x.index, 2) + '</b> <span class="muted">thường từ ×' + fd(x.lo, 2) + ' đến ×' + fd(x.hi, 2) + '</span>'; }) + '</div>' +
-      '<div class="facts" style="margin-top:16px">' + fact('Ước lượng có đáng tin không', stable ? 'Có: hai nửa lịch sử cho kết quả giống nhau' : 'Chưa chắc: hai nửa lịch sử cho kết quả khác nhau') +
-      fact('Tương quan hai nửa lịch sử / nửa đầu dự báo nửa sau', fd(p.halvesCorr, 2) + ' / ' + fd(p.oosCorr, 2), 'tech') + fact('Số được chọn khác mức trung bình một cách rõ ràng', p.significant + ' / ' + p.numbers.length) +
-      fact('Bộ ' + k + ' số đông người nhất / vắng người nhất', '×' + fd(p.crowdMax, 2) + ' / ×' + fd(p.crowdMin, 2)) +
-      fact('Nếu trúng giải cao nhất, vé trung bình nhận được', fpct(share(1)) + ' số tiền giải') + fact('Vé vắng người nhất / đông người nhất nhận được', fpct(share(p.crowdMin)) + ' / ' + fpct(share(p.crowdMax))) + '</div>';
-    if (p.special) {
-      h += '<h3 style="margin-top:18px">Số đặc biệt được chọn nhiều hay ít</h3><p class="note" style="margin:6px 0 10px">Tỷ lệ vé chọn từng số đặc biệt. Nếu mọi người chọn đều thì mỗi số chiếm ' + fpct(1 / g.bonusMax) + '.</p>' +
-        U.rankList(p.special.map(function (s) { return { label: U.ball(s.s, 'sm special'), value: s.share, text: fpct(s.share), tip: 'Số đặc biệt ' + s.s + ': ' + fpct(s.share) + ' số vé' }; }), { ref: 1 / g.bonusMax, refLabel: 'Mức nếu mọi số được chọn đều nhau' });
+    var srt = p.numbers.slice().sort(function (a, b) { return b.index - a.index; }), kh = function (x) { return '<b class="num">×' + fd(x.index, 2) + '</b> <span class="muted">thường từ ×' + fd(x.lo, 2) + ' đến ×' + fd(x.hi, 2) + '</span>'; };
+    var h = '<section class="panel" id="dong-nguoi">' + head('Số nào được nhiều người chọn ' + qm('ua-chuong', 'Số được nhiều người chọn'), 'Đo từ đúng số vé bán ra và số vé trúng từng giải của ' + fi(p.draws) + ' kỳ: kỳ nào ra các số đông người chọn thì có nhiều vé trúng hơn bình thường. ×1,00 là mức trung bình, ×1,10 là đông hơn 10%.') +
+      grid(cells) + HEAT_LEGEND.replace('Thấp hơn hẳn', 'Vắng hẳn').replace('Thấp hơn', 'Vắng hơn').replace('Cao hơn hẳn', 'Đông hẳn').replace('Cao hơn', 'Đông hơn') +
+      '<div class="hai-ds">' + numList('Đông người chọn nhất', srt.slice(0, 5), kh) + numList('Vắng người chọn nhất', srt.slice(-5).reverse(), kh) + '</div>';
+    var tq = p.habits.filter(function (x) { return Math.abs(x.z) >= 3; }).sort(function (a, b) { return Math.abs(b.effect) - Math.abs(a.effect); }), lon = tq.length ? Math.abs(tq[0].effect) : 1;
+    if (tq.length) h += '<h3 style="margin-top:20px">Thói quen của người chơi</h3><p class="note" style="margin:6px 0 10px">Thanh sang phải là bộ số có đặc điểm này đông người chọn hơn, sang trái là vắng hơn.</p><div class="tq rank">' + tq.map(function (x) {
+      return '<div class="tq-d' + (x.effect > 0 ? ' hon' : '') + '"><span>' + esc(x.name) + '</span><i style="--v:' + (Math.abs(x.effect) / lon).toFixed(3) + '"></i><b>' + (x.effect > 0 ? '+' : '−') + fd(Math.abs(x.effect) * 100, 1) + '%</b></div>';
+    }).join('') + '</div>';
+    if (c) {
+      var big = c.big.filter(function (b) { return b.won >= 200; }).slice(-1)[0] || c.big[0];
+      h += '<h3 style="margin-top:22px">Có đáng tin không</h3><p class="note" style="margin:6px 0 12px">Đoán số vé trúng ' + esc(c.tier) + ' của ' + fi(c.draws) + ' kỳ chưa biết chỉ lệch trung bình <b>' + fd(c.err * 100, 1) + '%</b>; coi như ai cũng chọn đều thì lệch ' + fd(c.errFlat * 100, 1) + '%.' + tech(' R² ' + fd(c.r2, 2) + '.') +
+        (big ? ' Kiểm tra bằng giải khác: chia các kỳ thành ba nhóm theo độ đông đoán trước, rồi đếm số vé trúng ' + esc(big.name) + ' thật.' : '') + '</p>' +
+        (big ? U.rankList(big.groups.map(function (x, i) { return { label: '<span class="nhan">' + ['Vắng', 'Vừa', 'Đông'][i] + '</span>', value: x.ratio, text: '×' + fd(x.ratio, 2), tip: 'Nhóm ' + ['vắng', 'vừa', 'đông'][i] + ': ' + fi(x.won) + ' vé trúng ' + esc(big.name) + ', nếu ai cũng chọn đều thì khoảng ' + fi(x.expected) + ' vé' }; }), { ref: 1, lbl: '46px', refLabel: 'Mức nếu ai cũng chọn đều (×1,00)' }) : '') +
+        '<p class="note" style="margin-top:12px">Hầu hết các bộ ' + k + ' số nằm từ ×' + fd(p.rivals[0], 2) + ' đến ×' + fd(p.rivals[1], 2) + ' so với một bộ trung bình.</p>';
     }
-    return h + '<p class="note" style="margin-top:12px">Đây là kết quả duy nhất trong ứng dụng đã được kiểm chứng là lặp lại được, vì nó đo thói quen của người chơi chứ không đo máy quay. Chọn số ít người chọn không làm bạn dễ trúng hơn; nó chỉ giúp nhận nhiều tiền hơn nếu trúng giải lớn.</p></section>';
+    if (p.special) {
+      h += '<h3 style="margin-top:20px">Số đặc biệt được chọn nhiều hay ít</h3><p class="note" style="margin:6px 0 10px">Tỷ lệ vé chọn từng số đặc biệt. Nếu mọi người chọn đều thì mỗi số chiếm ' + fpct(1 / g.bonusMax) + '.</p>' +
+        U.rankList(p.special.map(function (s) { return { label: U.ball(s.s, 'sm special'), value: s.share, text: fpct(s.share), tip: 'Số đặc biệt ' + s.s + ': ' + fpct(s.share) + ' số vé' }; }), { ref: 1 / g.bonusMax, max: Math.max.apply(null, p.special.map(function (s) { return s.share; })), refLabel: 'Mức nếu mọi số được chọn đều nhau' });
+    }
+    return h + '<p class="note" style="margin-top:14px">Phần này đo thói quen của người chơi, không đo máy quay. Chọn bộ ít người chọn không làm dễ trúng hơn, chỉ nhận được nhiều tiền hơn nếu trúng giải phải chia.</p></section>';
   }
   function runVerify() {
     var $b = $('#pr-verify').attr('aria-disabled', 'true');
@@ -752,7 +829,7 @@
   /* ============================================================ nối vào app.js */
   var LOADERS = {
     'tong-quan': loadOverviewExtra, 'phan-tich': loadAnalysis, 'kiem-chung': loadBacktest, 'xac-suat': loadProb,
-    'de-xuat': function () { dungOChamDiem(); runPropose(); loadPicks(); }, 'nhieu-ve': function () { dungOTien(); runPortfolio(); }
+    'de-xuat': function () { dungOChamDiem(); dungOMa(); runPropose(); loadPicks(); }, 'nhieu-ve': function () { dungOTien(); runPortfolio(); }
   };
   U.onRender = function (id) { if (LOADERS[id] && S.stats && !S.stats.error) LOADERS[id](); };
 
@@ -795,6 +872,7 @@
         U.flash(ok ? 'success' : 'error', ok ? 'Đã lưu ' + r.sets.length + ' bộ số để đối chiếu với kỳ #' + pad5(r.nextNo) + '.' : 'Trình duyệt này không cho lưu dữ liệu.');
         loadPicks();
       })
+      .on('click', '#pk-chep', chepMa).on('click', '#pk-mo', khoiPhuc).on('input', '#pk-ma', xetMa)
       .on('click', '[data-pick-del]', function () {
         var id = $(this).attr('data-pick-del');
         var p = picks().filter(function (x) { return x.id === id; })[0]; if (!p) return;

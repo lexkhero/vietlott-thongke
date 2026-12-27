@@ -10,8 +10,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Vietlott">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192-d2280702.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180-8f00bbfa.png">
+  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="icons/mo-dau-1125x2436-bf8f73f2.png">
   <title>Thống kê Vietlott</title>
   <script>
     /* Chọn giao diện sáng/tối và màu đèn của loại vé trước khi vẽ trang để không bị nháy màu. 'auto' = theo thiết bị.
@@ -29,8 +30,8 @@
       try { var g = JSON.parse(localStorage.getItem('vietlott-ui') || '{}').game; if (g) r.setAttribute('data-game', g); } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=1bdb6779">
-  <link rel="stylesheet" href="css/thanh-phan.css?v=58533b69">
+  <link rel="stylesheet" href="css/style.css?v=a5f955b1">
+  <link rel="stylesheet" href="css/thanh-phan.css?v=b3e85459">
 </head>
 <body data-section="tong-quan">
   <a class="skip" href="#content">Tới nội dung</a>
@@ -81,14 +82,14 @@
   <div class="tip" id="tip" role="tooltip" hidden></div>
 
   <script src="lib/jquery/dist/jquery.min.js?v=2fccdd3e"></script>
-  <script src="js/engine.js?v=33ce4693"></script>
-  <script src="js/shim.js?v=0d97f178"></script>
+  <script src="js/engine.js?v=0f40f449"></script>
+  <script src="js/shim.js?v=51d0a1a7"></script>
   <script src="js/thanh-phan.js?v=78b3b205"></script>
   <script src="js/web/long-cau.js?v=6c9c8f38"></script>
-  <script src="js/web/hieu-ung.js?v=a493f1d0"></script>
-  <script src="js/web/terms.js?v=507af078"></script>
-  <script src="js/web/app.js?v=bd555511"></script>
-  <script src="js/web/sections.js?v=0de282c6"></script>
+  <script src="js/web/hieu-ung.js?v=926a2c99"></script>
+  <script src="js/web/terms.js?v=90a432dd"></script>
+  <script src="js/web/app.js?v=464dd988"></script>
+  <script src="js/web/sections.js?v=4071b266"></script>
   <script>
     if ('serviceWorker' in navigator) {
       var hadController = !!navigator.serviceWorker.controller, lastReload = 0;

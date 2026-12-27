@@ -33,7 +33,7 @@ var VLHU = (function ($) {
     $v.find('.seg').addBack('.seg').each(function () { if (this.clientWidth) CMS.TabPhanDoan.CapNhat(this); });
     $v.find('[data-bd]').each(function () { if (!this._cho) { this._cho = true; KhiThay(this, dung); } });
     $v.find('.vdi').each(function (i) { var k = i; if (!this._cho) { this._cho = true; KhiThay(this, function (el) { CMS.VongDiem.Chay(el, k % 6); }); } });
-    $v.find('.rank, .meters, .stat, .ci-bd, .strip, .kpis').each(function () { if (!this._cho) { this._cho = true; KhiThay(this, function (el) { el.classList.add('thay'); }); } });
+    $v.find('.rank, .meters, .stat, .ci-bd, .strip, .kpis, .slv, .ss2').each(function () { if (!this._cho) { this._cho = true; KhiThay(this, function (el) { el.classList.add('thay'); }); } });
     $v.find('.kpi b:not(.txt), .stat b, .ns-stats b, [data-lan]').each(function () {
       if (this._cho || this.children.length || !SO_GON.test(this.textContent) || this.textContent.length > 11) return;
       this._cho = true; var chu = this.textContent; if (rm) return;

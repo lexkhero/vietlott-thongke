@@ -80,6 +80,19 @@
     return memo[key];
   }
 
+  // Giá trị trung bình (đồng, đã trừ thuế) của một vé 10.000đ ở kỳ kế tiếp, theo độ đông người chọn của chính bộ số đó.
+  // Trả về hàm (đông của các số chính, đông của số đặc biệt); gọi không tham số = vé trung bình.
+  function giaTriVe(code, all) {
+    var P = VL.P, fc = memoize('fc|' + code + '|' + all.length, function () { return P.forecast(code, all) || false; });
+    if (!fc) return null;
+    var f = function (c, s) {
+      var o = { crowd: c || 1, crowdSp: s || 1, tax: true };
+      return Math.round((fc.scheduled ? P.rolldownEV(code, fc.values[0], fc.tickets, o) : P.expectedValue(code, fc.values, Object.assign(o, { tickets: fc.tickets }))).ev);
+    };
+    f.scheduled = fc.scheduled;
+    return f;
+  }
+
   var ROUTES = {
     '/api/stats': function (q) {
       var code = getGame(q), last = intParam(q, 'last', 0, 0, 100000);
@@ -87,7 +100,10 @@
     },
     '/api/draws': function (q) {
       var code = getGame(q), limit = intParam(q, 'limit', 30, 1, 500);
-      return rows(code).then(function (all) { return all.slice(-limit).reverse(); });
+      return rows(code).then(function (all) {
+        var so = memoize('ve|' + code + '|' + all.length, function () { return VL.FD.ledger(code, all).rows; }), n = all.length; // số vé bán ra tính ngược từ bảng giải
+        return all.slice(-limit).reverse().map(function (d, i) { var x = so[n - 1 - i]; return Object.assign({}, d, { ve: (x && x.tickets) || null, veDung: !!(x && x.exact) }); });
+      });
     },
     '/api/check': function (q) {
       var code = getGame(q), last = intParam(q, 'last', 0, 0, 100000), game = VL.GAMES[code];
@@ -129,7 +145,8 @@
       var code = getGame(q), P = VL.P;
       return rows(code).then(function (all) {
         return memoize('p|' + code + '|' + all.length, function () {
-          var tb = P.tierTable(code), fc = P.forecast(code, all), hist = P.evHistory(code, all), price = tb.rules.price;
+          var chung = { book: VL.FD.ledger(code, all), flags: VL.FD.rollFlags(code, all) };
+          var tb = P.tierTable(code), fc = P.forecast(code, all, chung), hist = P.evHistory(code, all, chung), price = tb.rules.price;
           var out = {
             total: tb.total, pAny: tb.pAny, pNone: tb.pNone, price: price, match: tb.match,
             tiers: tb.tiers.map(function (t, i) { return { name: t.name, jackpot: !!t.jackpot, ways: t.ways, p: t.p, oneIn: t.oneIn, value: fc.values[i], min: t.min || null }; }),
@@ -151,12 +168,11 @@
             cap: tb.rules.cap || null
           };
           if (fc.rolldown) {
-            // Kịch bản cho kỳ chia giải: Độc Đắc = giá trị trước kỳ đó + phần doanh thu của chính kỳ đó cộng vào
-            var st = fc.rolldown, rate = (fc.rollStats && fc.rollStats.rate) || 0.37;
-            var before = st.jackpot + Math.max(0, (st.drawsLeft || 1) - 1) * Math.max(0, fc.values[0] - st.jackpot);
-            out.rollScenarios = [0.5e6, 1e6, 2e6, 3e6, 4e6, 5e6].map(function (n) {
-              var J = before + rate * n * price, a = P.rolldownEV(code, J, n), b = P.rolldownEV(code, J, n, { tax: true });
-              return { tickets: n, jackpot: J, ratio: a.ratio, net: b.ratio, pNoJackpot: a.pNoJackpot };
+            // Kịch bản cho kỳ chia giải: Độc Đắc = mức trước kỳ đó + phần doanh thu của chính kỳ đó cộng vào (đã hoàn hết tiền mồi)
+            var before = fc.rollNext ? fc.rollNext.before : Math.max(fc.start[0], tb.rules.rolldown.over), dk = fc.rollNext ? fc.rollNext.tickets : 0;
+            out.rollScenarios = [1.5e6, 2e6, 2.5e6, 3e6, 3.5e6, 4e6].concat(dk ? [dk] : []).sort(function (a, b) { return a - b; }).map(function (n) {
+              var J = VL.FD.grow(tb.rules, [before], 0, n)[0], a = P.rolldownEV(code, J, n), b = P.rolldownEV(code, J, n, { tax: true });
+              return { tickets: n, jackpot: J, ratio: a.ratio, net: b.ratio, pNoJackpot: a.pNoJackpot, expected: n === dk };
             });
             out.rollBefore = before;
           }
@@ -174,16 +190,19 @@
     // ---- Prediction + Scoring Engine
     '/api/propose': function (q) {
       var code = getGame(q), last = intParam(q, 'last', 0, 0, 100000), game = VL.GAMES[code];
-      var strategy = q.get('strategy') || 'ensemble', weights = null;
+      var strategy = q.get('strategy') || 'rare', weights = null;
       try { weights = q.get('weights') ? JSON.parse(q.get('weights')) : null; } catch (e) { weights = null; }
       return Promise.all([rows(code), insightOrNull(code)]).then(function (r) {
-        var d = light(r[0]), ins = r[1], bt = ins && ins.backtest;
+        var d = light(r[0]), ins = r[1], bt = ins && ins.backtest, mains = d.map(function (x) { return x.main; });
         if (last > 0) d = d.slice(-last);
         if (strategy === 'ensemble' && !weights && bt) weights = bt.ensembleWeights;
         var res = VL.G.propose(d, game, {
           strategy: strategy, count: intParam(q, 'count', 5, 1, 50), seed: intParam(q, 'seed', 1, 1, 1e9), weights: weights,
-          diversify: q.get('diversify') !== '0', theta: ins && ins.popularity ? ins.popularity.theta : null
+          diversify: q.get('diversify') !== '0', crowdModel: ins && ins.popularity ? ins.popularity.model : null, mains: mains
         });
+        var gia = giaTriVe(code, r[0]);
+        res.worth = gia ? { avg: gia(), scheduled: gia.scheduled } : null;
+        res.sets.forEach(function (s) { s.worth = gia && s.crowd != null ? gia(s.crowd, s.crowdSp) : null; s.rival = s.crowd != null ? VL.P.calm(s.crowd, s.crowdSp, gia && gia.scheduled) : null; });
         res.record = bt ? (bt.strategies.filter(function (s) { return s.id === strategy; })[0] || null) : null;
         res.expected = bt ? bt.expected : null;
         res.exact = VL.P.portfolioExact(code, res.sets);
@@ -198,11 +217,16 @@
       var spIn = q.get('special') || '', ticket = VL.T.parseTicket(code, game, q.get('numbers'), spIn || (VL.G.isPick(game) ? '1' : ''));
       if (!spIn) ticket.special = null;
       return Promise.all([rows(code), insightOrNull(code)]).then(function (r) {
-        var d = light(r[0]), theta = r[1] && r[1].popularity ? r[1].popularity.theta : null;
+        var d = light(r[0]), model = r[1] && r[1].popularity ? r[1].popularity.model : null;
+        var crowd = model ? VL.POP.crowdFor(model, d.map(function (x) { return x.main; }), game.nMain) : null;
         if (last > 0) d = d.slice(-last);
-        var st = VL.G.buildState(game, d), ref = VL.G.reference(st, { theta: theta }, 600, 77);
-        var out = VL.G.evaluateTicket(st, ticket.numbers, ref, { theta: theta });
+        var st = VL.G.buildState(game, d), ref = VL.G.reference(st, { crowd: crowd }, 600, 77);
+        var out = VL.G.evaluateTicket(st, ticket.numbers, ref, { crowd: crowd });
         out.ticket = ticket;
+        out.crowdSp = ticket.special && model && model.special ? model.special[ticket.special - 1] : null;
+        var gia = giaTriVe(code, r[0]);
+        if (out.crowd != null) out.rival = VL.P.calm(out.crowd, out.crowdSp, gia && gia.scheduled);
+        if (gia && out.crowd != null) { out.worth = gia(out.crowd, out.crowdSp); out.worthAvg = gia(); }
         return out;
       });
     },
@@ -212,16 +236,16 @@
       var G = VL.G, F = VL.F, P = VL.P, rnd = VL.M.rng(seed * 7919 + n), k = game.nMain, M = game.max;
       var B = G.isPick(game) ? game.bonusMax : 0, strategy = q.get('strategy') || '';
       return Promise.all([rows(code), insightOrNull(code)]).then(function (r) {
-        var ins = r[1], score = null;
-        if (strategy && strategy !== 'random') {
-          var st = G.buildState(game, light(r[0]));
-          score = G.scoreOf(st, strategy, { theta: ins && ins.popularity ? ins.popularity.theta : null, weights: ins && ins.backtest ? ins.backtest.ensembleWeights : null });
-        }
+        var ins = r[1], score = null, ds = light(r[0]), gia = giaTriVe(code, r[0]), dem = ins && ins.popularity ? ins.popularity.model.special : null;
+        var crowd = ins && ins.popularity ? VL.POP.crowdFor(ins.popularity.model, ds.map(function (x) { return x.main; }), k) : null, quiet = strategy === 'rare' && crowd;
+        if (strategy && strategy !== 'random') score = G.scoreOf(G.buildState(game, ds), strategy, { crowd: crowd, weights: ins && ins.backtest ? ins.backtest.ensembleWeights : null });
+        // số đặc biệt của các vé phủ rộng: ưu tiên số vắng người thì lấy từ số vắng nhất, còn lại thì lần lượt từng số
+        var spThuTu = quiet && dem ? dem.map(function (s, i) { return [s, i + 1]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; }) : null;
         var sp0 = B ? Math.floor(rnd() * B) : 0;
         var withSp = function (list, mode) {
-          return list.map(function (t, i) { return { numbers: t, special: B ? (mode === 'spread' ? ((sp0 + i) % B) + 1 : mode === 'same' ? sp0 + 1 : 1 + Math.floor(rnd() * B)) : null }; });
+          return list.map(function (t, i) { return { numbers: t, special: B ? (mode === 'spread' ? (spThuTu ? spThuTu[i % B] : ((sp0 + i) % B) + 1) : mode === 'same' ? (spThuTu ? spThuTu[0] : sp0 + 1) : 1 + Math.floor(rnd() * B)) : null }; });
         };
-        var spread = withSp(F.optimize(game, n, { score: score, rnd: rnd }), 'spread');
+        var spread = withSp(quiet ? G.quietTickets(game, crowd, n, rnd, seed > 1 ? 0.6 : 0) : F.optimize(game, n, { score: score, rnd: rnd }), 'spread');
         var random = []; for (var i = 0; i < n; i++) random.push(VL.M.sampleK(M, k, rnd));
         random = withSp(random, 'random');
         // tập trung: n vé đầu của một "bao" nhỏ nhất đủ n tổ hợp (trùng lặp tối đa)
@@ -230,15 +254,16 @@
         var focus = withSp(F.bao(base, k, n), 'same');
         var sims = n <= 20 ? 40000 : n <= 60 ? 20000 : 8000;
         var pack = function (id, name, note, tickets) {
-          var sim = P.simulatePortfolio(code, tickets, { sims: sims, seed: 4711 });
-          return { id: id, name: name, note: note, tickets: tickets, coverage: F.coverage(game, tickets), exact: P.portfolioExact(code, tickets), sim: sim };
+          var sim = P.simulatePortfolio(code, tickets, { sims: sims, seed: 4711 }), dong = 0, tien = 0;
+          if (crowd) tickets.forEach(function (t) { var c = VL.POP.crowdFactor(crowd, t.numbers), s = t.special && dem ? dem[t.special - 1] : 1; dong += P.calm(c, s, gia && gia.scheduled) / tickets.length; if (gia) tien += gia(c, s); });
+          return { id: id, name: name, note: note, tickets: tickets, coverage: F.coverage(game, tickets), exact: P.portfolioExact(code, tickets), sim: sim, rival: crowd ? dong : null, worth: crowd && gia ? tien : null };
         };
         return {
           n: n, cost: n * P.tierTable(code).rules.price, sims: sims, baoSize: N,
           variants: [
-            pack('spread', 'Phủ rộng (tối ưu độ bao phủ)', 'Các vé dùng số đều nhau, tránh trùng số và trùng cặp.', spread),
-            pack('random', 'Ngẫu nhiên độc lập', 'Mỗi vé chọn ngẫu nhiên, không quan tâm vé khác.', random),
-            pack('focus', 'Tập trung (kiểu bao ' + N + ' số)', 'Mọi vé lấy từ cùng ' + N + ' số nên trùng nhau rất nhiều.', focus)
+            pack('spread', 'Phủ rộng', quiet ? 'Các vé hầu như không trùng nhau, vé nào cũng dùng số vắng người chọn.' : 'Các vé dùng số đều nhau, tránh trùng số và trùng cặp.', spread),
+            pack('random', 'Chọn bừa', 'Mỗi vé chọn ngẫu nhiên, không quan tâm vé khác.', random),
+            pack('focus', 'Tập trung (bao ' + N + ' số)', 'Mọi vé lấy từ cùng ' + N + ' số nên trùng nhau rất nhiều.', focus)
           ]
         };
       });
