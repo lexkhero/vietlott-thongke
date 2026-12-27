@@ -659,7 +659,7 @@
     var h = howto('Cơ hội trúng được tính chính xác bằng cách đếm tổ hợp, không phải ước đoán. "Nhận lại" là tổng tiền thưởng chia đều cho mọi vé: cho biết tính trung bình một vé 10.000đ nhận về bao nhiêu ' + qm('nhan-lai', 'Trung bình một vé nhận lại') + '. Dưới 10.000đ là người mua lỗ.');
     h += '<div class="kpis">' + kpi('Số vé khác nhau có thể mua', fi(pr.total), 'vé nào cũng có cơ hội như nhau') + kpi('Trúng một giải bất kỳ', '1 trên ' + fd(1 / pr.pAny, 1), 'tức ' + fpct(pr.pAny) + ' số vé') +
       kpi('Trung bình 1 vé nhận lại', back(ev.net.ratio), 'trên vé 10.000đ ở kỳ tới, đã trừ thuế và tính việc chia giải') +
-      kpi('Hòa vốn khi giải cao nhất', ev.breakEvenNet ? '≈ ' + moneyShort(ev.breakEvenNet) : 'không đạt được', 'đã tính thuế và việc nhiều người cùng trúng ' + qm('hoa-von', 'Hòa vốn')) + '</div>';
+      kpi('Hòa vốn khi giải cao nhất', ev.breakEvenNet ? '≈ ' + U.moneyParts(ev.breakEvenNet).join(' <i class="dv">') + '</i>' : 'không đạt được', 'đã tính thuế và việc nhiều người cùng trúng ' + qm('hoa-von', 'Hòa vốn')) + '</div>';
     h += '<section class="panel">' + head('Cơ hội trúng từng giải', 'Giá trị giải tích lũy của kỳ tới là ' + term('uoc-tinh', 'số ước tính') + '; số vé bán ra ước tính khoảng ' + fi(fc.tickets) + ' vé mỗi kỳ.') +
       '<div class="recent">' + pr.tiers.map(function (t, i) {
         return '<div class="ky"><div class="ky-id"><b>' + esc(t.name) + '</b>' + (t.jackpot ? ' <i class="tag">tích lũy</i>' : '') + '<span>1 trên ' + fi(t.oneIn) + '</span></div><div class="ky-tien">' + moneyShort(ev.net.parts[i].value) + '<span>góp ' + money(Math.round(ev.net.parts[i].ev)) + '</span></div>' +

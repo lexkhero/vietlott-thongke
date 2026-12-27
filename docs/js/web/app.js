@@ -557,7 +557,7 @@
     return '<section class="board" aria-label="Giải thưởng và kỳ quay tiếp theo"><div class="board-title"><b>Kỳ tới ' + qm('uoc-tinh', 'Số ước tính') + '</b><span>' + (at ? esc(whenText(at)) : '') + '</span></div>' +
       '<div class="board-prizes" style="--cot:' + Math.max(1, tiers.length) + '">' + tiers.map(function (i) {
         var e = estimateJackpot(i);
-        return '<div class="board-prize"><div class="p-name">' + esc(prizes[i][0]) + ' (ước tính)</div><div class="p-val">' + (e && e.value ? '≈ ' + esc(moneyShort(e.value)) : 'Chưa có dữ liệu') + '</div>' +
+        return '<div class="board-prize"><div class="p-name">' + esc(prizes[i][0]) + ' (ước tính)</div><div class="p-val">' + (e && e.value ? '<span>≈ ' + moneyParts(e.value).join('</span> <small>') + '</small>' : 'Chưa có dữ liệu') + '</div>' +
           '<div class="p-win">' + (e && e.reset ? 'Kỳ #' + pad5(d.no) + ' đã có người trúng nên quay về mức khởi điểm' : 'Kỳ #' + pad5(d.no) + ' chưa ai trúng, giải tiếp tục tích lũy') + '</div></div>';
       }).join('') + '</div></section>';
   }

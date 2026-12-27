@@ -139,6 +139,7 @@ body[data-section="tong-quan"] .scope { flex: 1; justify-content: space-between;
 .tabbar { position: fixed; z-index: 28; left: 0; right: 0; bottom: 0; height: calc(var(--tab-cao) + var(--safe-b)); --ttd-nen: var(--panel-dac); --ttd-vien: var(--line-2); }
 .tabbar::before { content: ""; position: absolute; left: 0; right: 0; top: -30px; height: 31px; pointer-events: none; background: linear-gradient(transparent, rgba(0, 0, 0, .34)); }
 :root:not([data-theme="dark"]) .tabbar::before { background: linear-gradient(transparent, rgba(60, 20, 70, .10)); }
+.tabbar .ttd-nen { background: linear-gradient(transparent, var(--page) 15px); } /* chữ của trang tan dần trong khe quanh nút tròn, không lọt qua thành mẩu vụn */
 body.go-phim .tabbar, body.go-phim .ldt { display: none; } /* đang mở bàn phím: nhường chỗ cho ô nhập */
 
 /* ---------------------------------------------------------- sân khấu */
@@ -387,7 +388,7 @@ details.more > .noi { padding-top: 14px; }
 .board-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13.5px; color: var(--ink-2); }
 .board-title b { font-size: 15px; color: var(--ink); }
 .board-prizes { display: grid; grid-template-columns: repeat(var(--cot, 2), minmax(0, 1fr)); gap: 12px; }
-.board-prize .p-val { font-size: 21px; letter-spacing: -.02em; margin-top: 1px; }
+.board-prize .p-val { font-size: 23px; letter-spacing: -.025em; margin-top: 1px; gap: 0 5px; } .board-prize .p-val small { font-size: 13px; }
 .board-prize .p-name { font-size: 12.5px; }
 
 #ls-trang { position: sticky; z-index: 5; bottom: calc(var(--tab-cao) + var(--safe-b) + 22px); margin: 16px auto 0; max-width: 420px; }
@@ -422,6 +423,7 @@ body[data-section="lich-su"] .ldt, body[data-section="cap-so"] .ldt { bottom: ca
 .panel .kpi { background: var(--mid); box-shadow: none; }
 .kpi .k { display: block; font-size: 13px; line-height: 1.35; font-weight: 580; color: var(--ink-2); }
 .kpi b { display: block; margin: 3px 0; font-family: var(--font-num); font-size: 21px; font-weight: 800; line-height: 1.22; letter-spacing: -.025em; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.kpi b .dv { font-family: var(--font); font-size: 13px; font-style: normal; font-weight: 650; letter-spacing: 0; color: var(--ink-2); white-space: nowrap; }
 .kpi small { display: block; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .kpi small .qm, .kpi .k .qm { margin-left: 2px; }
 .kpi.good b { color: var(--good); } .kpi.bad b { color: var(--warn); }

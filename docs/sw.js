@@ -1,5 +1,5 @@
 /* Service worker: giao diện lưu sẵn để mở nhanh/offline; dữ liệu (data/) luôn thử mạng trước. */
-const VERSION = 'b7b84eb597';
+const VERSION = '3001444b3b';
 const SHELL = 'vl-shell-' + VERSION;
 const DATA = 'vl-data';
 const FILES = ["./","./index.html","./css/style.css","./css/thanh-phan.css","./lib/jquery/dist/jquery.min.js","./js/engine.js","./js/shim.js","./js/worker.js","./js/thanh-phan.js","./js/web/long-cau.js","./js/web/hieu-ung.js","./js/web/app.js","./js/web/sections.js","./js/web/terms.js","./manifest.webmanifest","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png"];
