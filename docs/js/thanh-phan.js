@@ -991,6 +991,7 @@ if (typeof CMS === 'undefined') var CMS = {};
  * Con trượt cho một nhóm nút phân đoạn. Nút đang chọn là nút có aria-pressed="true".
  *   CMS.TabPhanDoan.CapNhat(el);           // gắn con trượt, hoặc trượt tới nút vừa được chọn
  *   CMS.TabPhanDoan.Luot(panel, huong);    // cho phần nội dung lướt vào (huong: 1 từ phải, -1 từ trái)
+ * Kéo được con trượt bằng ngón tay (nhóm nút nằm vừa bề ngang): thả ra ở nút nào thì coi như bấm nút đó.
  * Trang vẽ lại cả nhóm nút thì con trượt vẫn chạy tiếp từ vị trí cũ: vị trí được nhớ theo data-khoa (hoặc aria-label) của nhóm.
  */
 CMS.TabPhanDoan = {
@@ -1012,8 +1013,9 @@ CMS.TabPhanDoan = {
       tl.insertBefore(th, tl.firstChild);
       tl._tpd = th; tl._i = nho && nho.i < tabs.length ? nho.i : i;
       if (nho && nho.sl) tl.scrollLeft = nho.sl;
-      dat(dich(tl._i));
+      dat(nho && nho.o ? nho.o : dich(tl._i)); if (nho) nho.o = null; // nho.o: con trượt vừa được thả ở giữa chừng
       void th.offsetWidth; th.style.transition = '';
+      CMS.TabPhanDoan.ChoKeo(tl);
       tl.addEventListener('scroll', function () { if (khoa && CMS.TabPhanDoan.Nho[khoa]) CMS.TabPhanDoan.Nho[khoa].sl = tl.scrollLeft; }, { passive: true });
     }
     var dir = i >= tl._i ? 1 : -1;
@@ -1027,6 +1029,40 @@ CMS.TabPhanDoan = {
     }
     tl._i = i;
     if (khoa) CMS.TabPhanDoan.Nho[khoa] = { i: i, sl: tl.scrollLeft };
+  },
+
+  ChoKeo: function (tl) {
+    var x0 = 0, y0 = 0, keo = -1, nut = [], cu = -1, gan = -1, xt = 0, o = null; // keo: 0 chưa rõ hướng, 1 đang kéo con trượt, -1 thôi
+    var chon = function (k) { nut.forEach(function (b, i) { b.setAttribute('aria-pressed', String(i === k)); }); };
+    tl.addEventListener('touchstart', function (e) {
+      nut = [].slice.call(tl.children).filter(function (b) { return b.tagName === 'BUTTON' && !b.disabled; });
+      cu = gan = nut.map(function (b) { return b.getAttribute('aria-pressed'); }).indexOf('true');
+      keo = e.touches.length > 1 || cu < 0 || tl.scrollWidth > tl.clientWidth + 2 ? -1 : 0;
+      x0 = xt = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    }, { passive: true });
+    tl.addEventListener('touchmove', function (e) {
+      if (keo < 0) return;
+      var x = e.touches[0].clientX, dx = Math.abs(x - x0), dy = Math.abs(e.touches[0].clientY - y0), th = tl._tpd;
+      if (!keo) { if (dx < 6 && dy < 6) return; if (dx <= dy || !e.cancelable) { keo = -1; return; } keo = 1; }
+      e.preventDefault();
+      var tam = nut.map(function (b) { return b.offsetLeft + b.offsetWidth / 2; }), n = nut.length - 1, k = 0;
+      var p = Math.max(tam[0], Math.min(tam[n], x - tl.getBoundingClientRect().left - tl.clientLeft)); // tâm con trượt theo ngón tay
+      while (k < n - 1 && p > tam[k + 1]) k++;
+      var q = n ? (p - tam[k]) / (tam[k + 1] - tam[k]) : 0, w = nut[k].offsetWidth + (n ? (nut[k + 1].offsetWidth - nut[k].offsetWidth) * q : 0);
+      o = { l: p - w / 2, r: tl.clientWidth - p - w / 2 };
+      if (Math.abs(x - xt) > .5) { th.style.setProperty('--tl', x > xt ? '.3s' : '.1s'); th.style.setProperty('--tr', x > xt ? '.1s' : '.3s'); xt = x; } // mép đi trước bám tay, mép sau đuổi theo
+      th.style.setProperty('--l', o.l.toFixed(1) + 'px'); th.style.setProperty('--r', o.r.toFixed(1) + 'px');
+      if (gan !== k + Math.round(q)) { gan = k + Math.round(q); chon(gan); } // chữ dưới con trượt đổi màu theo
+    }, { passive: false });
+    var tha = function (huy) {
+      if (keo !== 1) return; keo = -1;
+      chon(cu); if (huy || gan === cu) { CMS.TabPhanDoan.CapNhat(tl); return; }
+      var khoa = tl.getAttribute('data-khoa') || tl.getAttribute('aria-label') || '';
+      if (khoa) CMS.TabPhanDoan.Nho[khoa] = { i: gan, sl: tl.scrollLeft, o: o };
+      nut[gan].click(); // mọi việc của nút vẫn chạy như khi bấm
+    };
+    tl.addEventListener('touchend', function () { tha(); }, { passive: true });
+    tl.addEventListener('touchcancel', function () { tha(true); }, { passive: true });
   },
 
   Luot: function (el, huong) {
@@ -1110,6 +1146,8 @@ if (typeof CMS === 'undefined') var CMS = {};
  * Thanh tab dưới màn hình: nút tròn và khuyết trên mép thanh trượt tới tab đang chọn theo lực lò xo của bản gốc.
  *   var thanh = CMS.ThanhTabDuoi.Tao('#tabbar', { muc: [{ href: '#a', ten: 'A', icon: '<svg…>' }, { ten: 'Thêm', icon: '…', thuocTinh: 'data-more' }] });
  *   thanh.Chon(2);          // trượt tới tab thứ 3 (tính từ 0)
+ *   thanh.Keo(1.4);         // đang vuốt trang: nút tròn đứng ở 40% quãng từ tab thứ hai sang tab thứ ba, biểu tượng nhô và chìm theo
+ *   thanh.Tha(2, 3.5);      // thả tay: trượt nốt tới tab thứ 3 theo đúng đà của ngón tay (3.5 tab mỗi giây)
  * Mục có href là liên kết, không có href là nút. Bấm vào thì thanh trượt ngay, không chờ trang vẽ xong.
  */
 CMS.ThanhTabDuoi = {
@@ -1124,10 +1162,10 @@ CMS.ThanhTabDuoi = {
         var trong = '<span class="ttd-ic" aria-hidden="true">' + m.icon + '</span><span class="ttd-lab">' + m.ten + '</span>';
         return '<li>' + (m.href ? '<a class="ttd-tab" href="' + m.href + '" draggable="false">' + trong + '</a>' : '<button class="ttd-tab" type="button" ' + (m.thuocTinh || '') + '>' + trong + '</button>') + '</li>';
       }).join('') + '</ul>';
-    var tabs = [].slice.call(root.querySelectorAll('.ttd-tab'));
-    var x = 0, v = 0, target = 0, raf = 0, cur = -1, truoc = 0, du = 0;
+    var tabs = [].slice.call(root.querySelectorAll('.ttd-tab')), chay = [root.querySelector('.ttd-hinh'), root.querySelector('.ttd-bong')], nho = [];
+    var x = 0, v = 0, target = 0, raf = 0, cur = -1, truoc = 0, du = 0, tam = null, lech = 0, luc = 0; // tam: tâm các tab, đo một lần lúc bắt đầu kéo
     function center(t) { return t.parentNode.offsetLeft + t.offsetWidth / 2; }
-    function dat() { root.style.setProperty('--x', x.toFixed(2) + 'px'); }
+    function dat() { chay.forEach(function (e) { e.style.setProperty('--x', x.toFixed(2) + 'px'); }); } // đặt thẳng vào hai lớp di chuyển, cả thanh không phải tính lại kiểu dáng ở mỗi khung hình
     // Lò xo của bản gốc tính theo từng khung 60 hình/giây; màn hình nhanh hơn thì vẫn bước theo nhịp đó
     function step(now) {
       raf = 0;
@@ -1137,12 +1175,26 @@ CMS.ThanhTabDuoi = {
       else { x = target; v = 0; dat(); }
     }
     function chon(i, nhay) {
-      if (i < 0 || i >= tabs.length) return;
+      if (i < 0 || i >= tabs.length || tam) return; // đang kéo thì ngón tay quyết định
       tabs.forEach(function (t, k) { if (k === i) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
       target = center(tabs[i]);
       if (rm || nhay || cur < 0) { x = target; v = 0; dat(); }
       else if (!raf && target !== x) { truoc = performance.now(); du = 0; raf = requestAnimationFrame(step); }
       cur = i;
+    }
+    function keo(vt) {
+      var dau = !tam; if (dau) { tam = tabs.map(center); root.classList.add('keo'); if (raf) { cancelAnimationFrame(raf); raf = 0; } }
+      var a = Math.max(0, Math.min(tabs.length - 1, Math.floor(vt))), b = Math.min(tabs.length - 1, a + 1), den = tam[a] + (tam[b] - tam[a]) * (vt - a);
+      if (dau) { lech = x - den; luc = performance.now(); } // bắt giữa lúc nút tròn còn đang trượt: nhập dần vào ngón tay, không nhảy
+      x = den + lech * Math.exp((luc - performance.now()) / 70); v = 0; dat();
+      tabs.forEach(function (t, k) { var n = Math.max(0, 1 - Math.abs(vt - k)); if (n === nho[k]) return; nho[k] = n; t.style.setProperty('--n', (n * n).toFixed(3)); t.classList.toggle('gan', n > .82); }); // nhô lên khi nút tròn đã tới sát, đổi màu khi đã nằm gọn trong nút
+    }
+    function tha(i, toc) {
+      if (tam) {
+        v = Math.abs(tam[i] - x) > 1 ? toc * Math.abs(tam[1] - tam[0]) / 60 : 0; tam = null; root.classList.remove('keo'); nho = [];
+        tabs.forEach(function (t) { t.style.removeProperty('--n'); t.classList.remove('gan'); });
+      }
+      chon(i);
     }
     tabs.forEach(function (t, i) {
       t.addEventListener('click', function () { if (muc[i].href) chon(i); });
@@ -1152,7 +1204,7 @@ CMS.ThanhTabDuoi = {
       });
     });
     window.addEventListener('resize', function () { if (cur >= 0) chon(cur, true); });
-    return { Chon: chon, DangChon: function () { return cur; } };
+    return { Chon: chon, Keo: keo, Tha: tha, DangChon: function () { return cur; } };
   }
 };
 
@@ -1193,7 +1245,7 @@ CMS.VienSang = {
       if (!oT) { o = 0; C.forEach(function (el) { if (el._vs) { el._vs.remove(); el._vs = null; } }); C = []; }
     }
     function kick() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
-    function toi(x, y) { p = { x: x, y: y }; oT = 1; gom(); kick(); }
+    function toi(x, y) { if (root.classList.contains('dang-vuot')) { tat(); return; } p = { x: x, y: y }; oT = 1; gom(); kick(); } // đang vuốt lật trang thì thôi, dành sức cho chuyển động
     function tat() { if (oT) { oT = 0; kick(); } }
     // touch* vẫn phát trong lúc cuộn trang (pointer* thì bị hủy), nên ánh sáng đi theo ngón tay cả khi đang vuốt
     root.addEventListener('touchstart', function (e) { toi(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });

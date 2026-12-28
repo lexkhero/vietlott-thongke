@@ -368,6 +368,10 @@
 .ttd-tab[aria-current="page"] .ttd-lab { opacity: 1; transform: translateY(-1px); }
 .ttd-tab:active .ttd-ic { transition-duration: .12s; }
 .ttd-tab:not([aria-current="page"]):active .ttd-ic { transform: scale(.88); }
+/* đang vuốt trang: --n là phần nút tròn đã tới gần tab này (0 đến 1), biểu tượng nhô lên và chìm xuống theo ngón tay */
+.ttd.keo .ttd-ic { transform: translateY(calc(var(--n, 0) * -27.5px)); color: inherit; transition: color .18s; }
+.ttd.keo .gan .ttd-ic { color: var(--ux-accent-ink); }
+.ttd.keo .ttd-lab { opacity: calc(.62 + var(--n, 0) * .38); transform: translateY(calc(2px - var(--n, 0) * 3px)); transition: none; }
 @media (prefers-reduced-motion: reduce) { .ttd-ic, .ttd-lab { transition: none; } }
 
 /* Chuyển từ Lucian UX/UI Prompt #228 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#228

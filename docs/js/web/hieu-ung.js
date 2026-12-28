@@ -2,7 +2,7 @@
  *   VLHU.Quet(vung)                 sau mỗi lần vẽ lại: gắn con trượt, biểu đồ, vòng điểm, số lăn, thanh mọc khi vào tầm nhìn
  *   VLHU.Nho(slip) / VLHU.LatO(…)   các ô của bảng số lật (đổi chỉ số) hoặc loang từ ô vừa chạm (đổi số đang xem)
  *   VLHU.Bay(diem, dich)            quả bóng bay từ chỗ vừa chạm tới chỗ dich
- *   VLHU.VaoTrang(view, huong)      các khối đầu trang lướt vào lần lượt từ hướng vừa đi (1: từ phải, -1: từ trái)
+ *   VLHU.VaoTrang(view, huong)      các khối đang thấy lướt vào lần lượt từ hướng vừa đi (1: từ phải, -1: từ trái)
  *   VLHU.KeoDong(goc, dong)         kéo bảng trượt xuống để đóng
  *   VLHU.Bao(loai, html, opts)      thông báo nở ra từ tai thỏ
  *   VLHU.Cuon(el)                   cuộn tới một phần của trang
@@ -30,7 +30,8 @@ var VLHU = (function ($) {
   var SO_GON = /^[≈±+−×]?\s?\d[\d.,]*(\s?[/]\s?\d[\d.,]*)?[%đ]?$/;
   function Quet(vung) {
     var $v = $(vung);
-    $v.find('.seg').addBack('.seg').each(function () { if (this.clientWidth) CMS.TabPhanDoan.CapNhat(this); });
+    $v.find('.seg').addBack('.seg').each(function () { if (this.clientWidth) { CMS.TabPhanDoan.CapNhat(this); MoMep(this); } });
+    $v.find('.heat').each(function () { MoMep(this); });
     $v.find('[data-bd]').each(function () { if (!this._cho) { this._cho = true; KhiThay(this, dung); } });
     $v.find('.vdi').each(function (i) { var k = i; if (!this._cho) { this._cho = true; KhiThay(this, function (el) { CMS.VongDiem.Chay(el, k % 6); }); } });
     $v.find('.rank, .meters, .stat, .ci-bd, .strip, .kpis, .slv, .ss2').each(function () { if (!this._cho) { this._cho = true; KhiThay(this, function (el) { el.classList.add('thay'); }); } });
@@ -41,6 +42,13 @@ var VLHU = (function ($) {
     });
     $v.find('.slip').each(function () { if (!this._cho) { this._cho = true; if (!this._lat) { tre(this); KhiThay(this, function (el) { el.classList.add('thay'); }); } } });
     CMS.DongThoiGian.Gan(vung);
+  }
+  // Dải cuộn ngang: mép nào còn nội dung thì mờ dần ở mép đó, cuộn tới đâu đổi tới đó
+  function MoMep(el) {
+    if (!el._mep) { el._mep = true; el.addEventListener('scroll', function () { MoMep(el); }, { passive: true }); }
+    var con = el.scrollWidth - el.clientWidth, x = el.scrollLeft;
+    el.classList.toggle('mo-mep', con > 2); if (con <= 2) return;
+    el.style.setProperty('--mt', Math.max(0, Math.min(26, x)).toFixed(0) + 'px'); el.style.setProperty('--mp', Math.max(0, Math.min(26, con - x)).toFixed(0) + 'px');
   }
   function soCot(slip) { return getComputedStyle(slip).gridTemplateColumns.split(' ').length || 5; }
   // Bảng số lên màu theo đường chéo, từ góc trên bên trái
@@ -89,7 +97,7 @@ var VLHU = (function ($) {
     if (rm || !view || !view.animate) return;
     var goc = view.querySelector(':scope > .kct > .kct-real') || view, ds = [], cao = window.innerHeight;
     if (!goc.children.length) goc = view;
-    (function gom(el, sau) { [].forEach.call(el.children, function (c) { if (ds.length > 7) return; var r = c.getBoundingClientRect(); if (r.top > cao || !r.height) return; if (sau < 2 && r.height > cao * 1.2 && c.children.length > 1 && !c.classList.contains('panel')) gom(c, sau + 1); else ds.push(c); }); })(goc, 0);
+    (function gom(el, sau) { [].forEach.call(el.children, function (c) { if (ds.length > 7) return; var r = c.getBoundingClientRect(); if (r.top > cao || r.bottom < 0 || !r.height) return; if (sau < 2 && r.height > cao * 1.2 && c.children.length > 1 && !c.classList.contains('panel')) gom(c, sau + 1); else ds.push(c); }); })(goc, 0);
     ds.forEach(function (c, i) { c.animate([{ transform: 'translateX(' + huong * 34 + 'px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 560, delay: i * 48, easing: 'cubic-bezier(.3,1.3,.45,1)', fill: 'backwards' }); });
   }
 

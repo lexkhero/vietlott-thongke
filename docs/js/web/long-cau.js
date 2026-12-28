@@ -6,6 +6,7 @@
  *   lc.Tron(true);                                      // thổi khí trộn bóng liên tục (đang tải, đang cập nhật)
  *   lc.Quay([4, 7, …], function (i) { … }).then(…);     // trộn rồi nhả từng quả theo thứ tự; gọi lại khi quả thứ i rơi khỏi lồng
  *   lc.Nghieng(true | false)                            // lồng nghiêng theo điện thoại (iPhone hỏi quyền một lần), trả về Promise<boolean>
+ *   lc.Nghi(true | false)                               // trang chứa lồng đang ẩn: ngừng tính và ngừng vẽ, giữ nguyên hình cuối
  *
  * Bóng nằm yên, lồng khuất màn hình hoặc trang ẩn thì ngừng vẽ. Máy bật "Giảm chuyển động": chỉ vẽ một hình tĩnh. */
 var VLLongCau = (function () {
@@ -18,7 +19,7 @@ var VLLongCau = (function () {
     var box = goc, rm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var cv = document.createElement('canvas'), ctx = cv.getContext('2d'); cv.setAttribute('aria-hidden', 'true'); box.appendChild(cv);
     var W = 0, HH = 0, C = 0, R = 14, D = 1, B = [], dat = null, than = null, bong = null, so = {}, raf = 0, truoc = 0, du = 0;
-    var gio = 0, gioDich = 0, gx = 0, gy = 1, yen = 0, hien = true, vong = [], hat = [], hang = [], ngheT = null, coTron = false, ngon = null, seed = 7;
+    var gio = 0, gioDich = 0, gx = 0, gy = 1, yen = 0, hien = true, nghi = false, vong = [], hat = [], hang = [], ngheT = null, coTron = false, ngon = null, seed = 7;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
 
     /* ---------------------------------------------------- hình vẽ sẵn: thân bóng, lớp bóng loáng, chữ số */
@@ -160,7 +161,7 @@ var VLLongCau = (function () {
     }
     function khung(now) {
       raf = 0;
-      if (!box.isConnected || !hien || document.hidden) return;
+      if (!box.isConnected || !hien || nghi || document.hidden) return;
       du += Math.min(.05, (now - truoc) / 1000); truoc = now;
       var nhanh = 0, dem = 0;
       while (du >= H && dem < 5) { nhanh = Math.max(nhanh, buoc()); du -= H; dem++; }
@@ -174,7 +175,7 @@ var VLLongCau = (function () {
       yen = nhanh < 9 && gioDich === 0 && gio < .02 && !ra && !vong.length && !ngon ? yen + 1 : 0;
       if (yen < 40 && !(ngheT && yen > 400)) raf = requestAnimationFrame(khung); else { B.forEach(chuan); ve(now); }
     }
-    function thuc() { yen = 0; if (rm || raf || !hien || document.hidden || !dat) return; truoc = performance.now(); du = 0; raf = requestAnimationFrame(khung); }
+    function thuc() { yen = 0; if (rm || raf || !hien || nghi || document.hidden || !dat) return; truoc = performance.now(); du = 0; raf = requestAnimationFrame(khung); }
     function tinh() { // hình tĩnh: chạy vật lý một mạch rồi vẽ một lần
       if (!dat || !W) return; for (var i = 0; i < 420; i++) buoc(); B.forEach(chuan); ve(0);
     }
@@ -204,6 +205,7 @@ var VLLongCau = (function () {
         for (i = ds.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), t = ds[i]; ds[i] = ds[j]; ds[j] = t; }
         if (rm) { ds.forEach(function (n, k) { var a = Math.floor(W / (2 * R + 2)) - 4; B.push(qua(n, C + (k % a) * (2 * R + 2), HH / 2 - Math.floor(k / a) * 2)); }); tinh(); return; }
         doVao(ds);
+        if (nghi) { ctx.setTransform(D, 0, 0, D, 0, 0); ctx.clearRect(0, 0, W, HH); } // lồng trống, lúc trang mở ra bóng mới đổ vào
         if (cu.length) box.classList.add('doi'), setTimeout(function () { box.classList.remove('doi'); }, 420);
       } else {
         dat.bo = bo;
@@ -231,7 +233,7 @@ var VLLongCau = (function () {
       };
       setTimeout(nha, 620);
       // chuyển mục giữa chừng thì lồng ngừng vẽ: vẫn phải trả kết quả đủ
-      setTimeout(function () { if (dang() && (!hien || document.hidden)) { ds.forEach(function (n, j) { phat(j, true); }); xong(); } }, 620 + 165 * ds.length + 500);
+      setTimeout(function () { if (dang() && (!hien || nghi || document.hidden)) { ds.forEach(function (n, j) { phat(j, true); }); xong(); } }, 620 + 165 * ds.length + 500);
       return p;
     }
     function BoQua() { hang = []; gioDich = 0; coTron = false; box.classList.remove('tron'); }
@@ -282,7 +284,7 @@ var VLLongCau = (function () {
     document.addEventListener('visibilitychange', function () { if (!document.hidden) thuc(); });
     if (window.ResizeObserver) new ResizeObserver(function () { var cu = W; if (!kichThuoc()) return; if (dat && !B.length) { var o = dat; dat = null; Dat(o); } else if (cu !== W) { if (rm) tinh(); else thuc(); } }).observe(box);
     return {
-      Dat: Dat, Quay: Quay, Tron: Tron, BoQua: BoQua, Nghieng: Nghieng,
+      Dat: Dat, Quay: Quay, Tron: Tron, BoQua: BoQua, Nghieng: Nghieng, Nghi: function (on) { nghi = !!on; if (!on) thuc(); },
       CoTheNghieng: !rm && !!window.DeviceMotionEvent && window.matchMedia('(pointer: coarse)').matches,
       DoiMau: function () { if (dat && W) { veSan(); if (rm) ve(0); else thuc(); } },
       Vi: function (n) { var b = B.filter(function (q) { return q.n === n; })[0], r = box.getBoundingClientRect(); return b ? { x: r.left + b.x, y: r.top + b.y, r: R } : null; },

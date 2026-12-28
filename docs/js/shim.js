@@ -376,6 +376,8 @@
     return c.d.promise();
   }
 
+  window.VLNEN = { Co: function () { return !!nen; } }; // còn luồng nền thì trang mới được tính sẵn trước khi cần tới
+
   var realAjax = $.ajax;
   $.ajax = function (url, settings) {
     var opts = typeof url === 'string' ? $.extend({ url: url }, settings || {}) : url;

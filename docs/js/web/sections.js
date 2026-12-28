@@ -74,21 +74,27 @@
   // "1,1 triệu đồng" -> "1,1 triệu" cho ô hẹp
   function gon(t) { return t.replace(/ đồng$/, ''); }
 
-  // Tải dữ liệu cho mục đang mở; bỏ kết quả nếu người dùng đã đổi loại vé / mục / phạm vi trong lúc chờ.
+  // Tải dữ liệu cho một phần của trang (trang đang mở hoặc trang kế bên đang vẽ sẵn); bỏ kết quả nếu trong lúc chờ đã đổi loại vé, phạm vi
+  // hoặc trang đã vẽ lại. Đang lật trang thì chờ trang đứng yên rồi mới đưa nội dung vào.
   // Lần đầu hiện khung chờ; các lần sau giữ nội dung cũ (mờ đi) tới khi có nội dung mới để trang không giật.
   function load(urls, sel, render, kieu) {
-    var code = S.game, sec = S.section, last = S.last, list = $.isArray(urls) ? urls : [urls], $s = $(sel);
+    var code = S.game, last = S.last, list = $.isArray(urls) ? urls : [urls], $s = $(sel);
     var co = $s.children().length > 0 && !$s.children('.kct.is-loading').length, lan = ($s.data('lan') || 0) + 1;
     $s.data('lan', lan);
     if (co) $s.addClass('loading'); else $s.html(CMS.KhungChoTai.Html(kieu || 'the'));
     return $.when.apply($, list.map(function (u) { return U.getJson(u); })).done(function () {
-      if (S.game !== code || S.section !== sec || S.last !== last || $s.data('lan') !== lan) return;
-      var html;
-      try { html = render.apply(null, arguments); } catch (e) { html = '<div class="alert error">Không hiển thị được mục này: ' + esc(e.message) + '</div>'; }
-      if (co) $s.html('<div class="fade-in">' + html + '</div>'); else CMS.KhungChoTai.Thay($s[0], html);
-      $s.removeClass('loading'); VLHU.Quet($s);
+      var kq = arguments;
+      U.khiRanh(function () {
+        if (!$s[0] || !$s[0].isConnected || $s.data('lan') !== lan) return;
+        if (S.game !== code || S.last !== last) { U.cuTrang($s[0]); return; }
+        var html;
+        try { html = render.apply(null, kq); } catch (e) { html = '<div class="alert error">Không hiển thị được mục này: ' + esc(e.message) + '</div>'; }
+        if (co) $s.html('<div class="fade-in">' + html + '</div>'); else CMS.KhungChoTai.Thay($s[0], html);
+        $s.removeClass('loading'); VLHU.Quet($s);
+      });
     }).fail(function (m) {
       if ($s.data('lan') !== lan) return;
+      if (!$s.closest('.hien').length) U.cuTrang($s[0]); // trang đang ẩn: lúc mở tới tự thử lại
       $s.removeClass('loading').html('<div class="alert error">' + esc(m) + ' <button type="button" class="btn btn-light btn-sm" data-retry="1">' + U.fa('rotate') + 'Thử lại</button></div>');
     });
   }
@@ -159,14 +165,17 @@
     return out;
   }
   function loadOverviewExtra() {
-    var code = S.game;
+    var code = S.game, $o = $('#ov-stats');
     $.when(U.getJson('/api/insight?game=' + code), U.getJson('/api/prob?game=' + code)).done(function (ins, pr) {
-      if (S.game !== code || S.section !== 'tong-quan') return;
-      var o;
-      try { o = overviewExtra(ins, pr); } catch (e) { o = { roll: '', stats: '' }; }
-      $('#ov-roll').html(o.roll ? '<div class="fade-in">' + o.roll + '</div>' : '');
-      $('#ov-stats').html(o.stats); VLHU.Quet($('#ov-stats'));
-    }).fail(function () { $('#ov-stats').remove(); });
+      U.khiRanh(function () {
+        if (!$o[0] || !$o[0].isConnected) return;
+        if (S.game !== code) { U.cuTrang($o[0]); return; }
+        var o;
+        try { o = overviewExtra(ins, pr); } catch (e) { o = { roll: '', stats: '' }; }
+        $('#ov-roll').html(o.roll ? '<div class="fade-in">' + o.roll + '</div>' : '');
+        $o.html(o.stats); VLHU.Quet($o);
+      });
+    }).fail(function () { $o.remove(); });
   }
 
   /* ============================================================ PHÂN TÍCH */
@@ -474,10 +483,10 @@
     var hen = U.getJson('/api/score?game=' + code + '&last=' + S.last + '&numbers=' + encodeURIComponent(k.so.map(pad2).join(' ')) + '&special=' + (k.db || ''));
     nm.Tinh(hen);
     hen.done(function (r) {
-      if (S.game !== code || S.section !== 'de-xuat') return;
+      if (S.game !== code) return;
       r.numbers = r.ticket.numbers; r.special = r.ticket.special; r.score = null;
       setTimeout(function () {
-        if (S.game !== code || S.section !== 'de-xuat') return;
+        if (S.game !== code) return;
         $('#sc-out').html(setCard(r, 0, U.game(), { ten: 'Bộ số của bạn', mo: true })); VLHU.Quet($('#sc-out'));
         if (document.activeElement && document.activeElement.blur && $(document.activeElement).is('.nm-in')) document.activeElement.blur();
       }, 1500);
@@ -896,6 +905,7 @@
         var no = (U.game().latestNo || 0) + 1;
         var ok = addPick(S.game, no, v.name, v.tickets);
         U.flash(ok ? 'success' : 'error', ok ? 'Đã lưu ' + v.tickets.length + ' vé để đối chiếu với kỳ #' + pad5(no) + '. Xem ở mục Đề xuất bộ số.' : 'Trình duyệt này không cho lưu dữ liệu.');
+        loadPicks(); // danh sách nằm ở trang Đề xuất, có thể đang được giữ sẵn
       })
       .on('change', '#bt-curve', function () {
         X.curve = $(this).val();

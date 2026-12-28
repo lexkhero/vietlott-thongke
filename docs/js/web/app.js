@@ -164,6 +164,7 @@
     $tip.css({ left: x + 14, top: y + 14 });
   }
   function tipHide() { if ($tip) $tip.prop('hidden', true); }
+  function lenDau() { window.scrollTo({ top: 0, behavior: VLHU.GiamChuyenDong ? 'auto' : 'smooth' }); }
 
   /* ============================================================ tiện ích giao diện */
   function getJson(url, opts) {
@@ -173,7 +174,8 @@
       return $.Deferred().reject(m);
     });
   }
-  function notice(type, html) { $('#notice').html(html ? '<div class="alert ' + type + '">' + html + '</div>' : ''); }
+  var baoChung = ''; // hiện ở đầu mọi trang
+  function notice(type, html) { baoChung = html ? '<div class="alert ' + type + '">' + html + '</div>' : ''; $('.t-bao').html(baoChung); }
   function head(title, sub, right) {
     return '<div class="panel-head"><div><h2>' + (/<(button|span) /.test(title) ? title : esc(title)) + '</h2>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (right || '') + '</div>';
   }
@@ -219,7 +221,7 @@
   }
   // Chiều rộng vùng vẽ biểu đồ (px) theo số cột của lưới chứa nó, để chữ trên biểu đồ giữ cỡ đọc được thay vì bị co theo tỷ lệ.
   function chartW(cols) {
-    var win = window.innerWidth || 1200, vw = $('#view').width() || 700;
+    var win = window.innerWidth || 1200, vw = $('.trang.hien .view').width() || 700;
     var n = cols === 3 ? (win > 1100 ? 3 : win > 860 ? 2 : 1) : cols === 2 ? (win > 860 ? 2 : 1) : 1;
     var pad = win <= 560 ? 34 : 46; // lề trong và viền của khối .panel
     return Math.round(Math.max(260, Math.min(1000, (vw - 20 * (n - 1)) / n - pad)));
@@ -395,6 +397,7 @@
     LC.Quay(ds, function (i, ngay) { if (luot === luotQuay) lanVao(i, ngay); }).then(xong);
   }
   function dungQuay() { if (dangQuay) { luotQuay++; dangQuay = false; LC.BoQua(); } }
+  function nghiSanKhau() { if (dangQuay) { dungQuay(); renderStage(true); } else if (LC) LC.Nghi(true); } // rời Tổng quan: đang quay dở thì cho ra kết quả luôn
   function stageInfo(d) {
     var g = game(), prizes = d.prizes || [], tiers = (JACKPOT_TIERS[g.code] || [0]).filter(function (i) { return prizes[i]; });
     var bonus = d.bonus || [], slot = slotOf(d).replace(/[()]/g, '').trim(), $i = $('#stage-info');
@@ -428,11 +431,9 @@
     $n.find('.next-est').prop('hidden', !est).html(est ? '<span>' + esc(prizes[tiers[0]][0]) + (wait ? ' kỳ #' + pad5(est.no) : ' kỳ tới') + ' ' + qm('uoc-tinh', 'Số dự báo') + '</span><b>≈ ' + esc(moneyShort(est.value)) + '</b>' : '');
     $n.find('.next-note').prop('hidden', !est).text(!est ? '' : (est.reset ? 'Vừa có người trúng nên giải quay về mức khởi điểm. ' : '') + 'Dự báo theo khoảng ' + soVe(est.tickets) + ' bán ra' + (est.err ? ', thường lệch chừng ' + moneyShort(est.err.jackpot) : '') + '.');
   }
-  function renderStage() {
-    var on = S.section === 'tong-quan';
-    $('#stage').prop('hidden', !on);
-    if (!on) { if (LC) dungQuay(); return; }
-    khungSanKhau();
+  // nen: trang Tổng quan đang ẩn, chỉ để sẵn phần chữ và khay trống; lúc trang mở ra mới thả bóng
+  function renderStage(nen) {
+    khungSanKhau(); LC.Nghi(!!nen);
     var g = game(), d = S.draws && S.draws[0];
     if (!d || !S.stats || S.stats.error) { // đang tải: khí thổi bóng trong lồng, khay còn trống
       dungQuay();
@@ -445,7 +446,7 @@
     }
     stageInfo(d);
     var key = g.code + ':' + d.no;
-    if (S.dropKey !== key) { S.dropKey = key; quayKetQua(d); } else if (!dangQuay) {
+    if (S.dropKey !== key && nen) { LC.Tron(false); LC.Dat({ khoa: g.code, max: g.max, bo: [] }); datKhay(d, true); } else if (S.dropKey !== key) { S.dropKey = key; quayKetQua(d); } else if (!dangQuay) {
       LC.Tron(false); LC.Dat({ khoa: g.code, max: g.max, bo: d.main.concat(specialPick(g) ? [] : d.bonus || []) }); datKhay(d, false);
     }
   }
@@ -680,7 +681,7 @@
     getJson('/api/contain?game=' + code + '&last=' + S.last + '&numbers=' + encodeURIComponent(sel.map(pad2).join(' ')) + (sp ? '&special=' + sp : ''))
       .done(function (r) {
         var cur = pickedNums().map(pad2).join(' ') + '|' + (specialPick(game()) ? curSp() : '');
-        if (S.game === code && S.section === 'cap-so' && cur === key) $('#ck-more').html(partialHtml(game(), sel, sp ? +sp : 0, r));
+        if (S.game === code && cur === key) $('#ck-more').html(partialHtml(game(), sel, sp ? +sp : 0, r));
       })
       .fail(function (m) { $('#ck-more').html('<div class="alert error">' + esc(m) + '</div>'); })
       .always(function () { $('#ck-more').removeClass('loading'); });
@@ -700,7 +701,7 @@
     var code = S.game, sel = pickedNums(), sp = curSp(), nums = sel.map(pad2).join(' ');
     $('#ck-out').addClass('loading');
     getJson('/api/check?game=' + code + '&last=' + S.last + '&numbers=' + encodeURIComponent(nums) + (sp ? '&special=' + sp : ''))
-      .done(function (r) { if (S.game === code && S.section === 'cap-so' && nums === pickedNums().map(pad2).join(' ')) $('#ck-out').html(checkResultHtml(r)); })
+      .done(function (r) { if (S.game === code && nums === pickedNums().map(pad2).join(' ')) $('#ck-out').html(checkResultHtml(r)); })
       .fail(function (m) { $('#ck-out').html('<div class="alert error">' + esc(m) + '</div>'); })
       .always(function () { $('#ck-out').removeClass('loading'); });
   }
@@ -862,6 +863,58 @@
       }).join('');
   }
 
+  /* ============================================================ các trang */
+  /* Mỗi mục là một trang riêng trong #view, vẽ xong thì giữ lại: quay về là thấy ngay, đúng chỗ đang đọc dở. Lớp CSS của trang:
+       hien  trang đang mở, nằm theo dòng chảy như một trang web thường
+       ke    trang ngay trước hoặc ngay sau: đã vẽ sẵn, đứng đợi sau nền trời để vuốt tới là lộ ra ngay
+       noi   trang vừa được vuốt tới: còn là khung đè trên màn hình trong lúc trang web bên dưới cuộn về đúng chỗ của nó
+       xa    các trang còn lại, ẩn hẳn */
+  var T = {}, HEP = window.matchMedia('(max-width: 860px)'), CAI_IOS = navigator.standalone === true;
+  var vuot = null, henNoi = 0, henSan = 0, huongVuot = 1, dangCham = false, phimTab = false, viecCho = [], loaiSang = 0;
+  function muc(id) { return SECTIONS.filter(function (s) { return s.id === id; })[0]; }
+  function viTri(id) { return SECTIONS.indexOf(muc(id)); }
+  function tabCua(i) { return Math.min(i, TAB_MAIN.length); } // các mục nằm trong bảng "Thêm" dùng chung tab cuối
+  function chuan(id) { id = { 'kiem-tra-ve': 'cap-so', 'goi-y': 'de-xuat' }[id] || id; return muc(id) ? id : 'tong-quan'; } // hai mục cũ đã gộp vào mục khác
+  function trang(id) {
+    if (T[id]) return T[id];
+    var sec = muc(id), $t = $('<div class="trang xa" data-trang="' + id + '" aria-hidden="true"><div class="t-in">' + (id === 'tong-quan' ? '<section class="stage toi" id="stage" aria-label="Kết quả kỳ mới nhất"></section>' : '') +
+      '<div class="content-head"><div class="ch-title"><h1></h1><p class="page-sub">' + esc(sec.sub) + '</p></div>' +
+      (sec.scope ? '<label class="scope"><span>Phạm vi thống kê</span><select class="chon-pham-vi">' + phamViHtml() + '</select></label>' : '') + '</div>' +
+      '<div class="t-bao" role="status" aria-live="polite">' + baoChung + '</div><div class="view"></div></div></div>').appendTo('#view');
+    return (T[id] = { id: id, el: $t[0], $v: $t.find('.view'), ten: CMS.ChuGonSong.Tao($t.find('h1'), sec.label), khoa: null, phu: '', y: 0 });
+  }
+  function cat(t, ke) { // cất trang đi: đứng đợi ngay cạnh, hoặc ẩn hẳn
+    var lop = 'trang ' + (ke ? 'ke' : 'xa'); if (t.el.className === lop) return;
+    t.el.className = lop; t.el.setAttribute('aria-hidden', 'true');
+    if (ke) t.el.scrollTop = t.y;
+  }
+  // Rời trang đang mở: nhớ chỗ đang đọc
+  function roiTrang() {
+    var t = trang(S.section); t.y = Math.max(0, window.scrollY); t.phu = phuVe(t.id);
+    if (t.id === 'tong-quan') nghiSanKhau();
+  }
+  // Trang t thành trang đang mở, cuộn tới y. vuotToi: nó đang nằm sẵn trên màn hình vì vừa được vuốt tới
+  function bayTrang(t, y, vuotToi) {
+    cancelAnimationFrame(henNoi); henNoi = 0;
+    $('#view').css('height', vuotToi ? t.el.scrollHeight - $('.topbar')[0].offsetHeight + 'px' : ''); // giữ chỗ cho trang đang còn là khung đè
+    t.el.className = 'trang hien' + (vuotToi ? ' noi' : ''); t.el.removeAttribute('aria-hidden');
+    $.each(T, function (k, x) { if (x !== t && x.el.classList.contains('hien')) cat(x, vuotToi); });
+    window.scrollTo(0, y);
+  }
+  // Đợi vài khung hình cho trang web bên dưới cuộn xong rồi mới thả trang vừa vuốt tới về dòng chảy.
+  // Làm ngay trong một nhịp thì iPhone chưa kịp vẽ phần vừa cuộn tới và màn hình nháy trống.
+  function thaNoi(xong) {
+    var n = 0;
+    henNoi = requestAnimationFrame(function dem() {
+      n = vuot.DangBan() ? 0 : n + 1;
+      if (n < 4) { henNoi = requestAnimationFrame(dem); return; }
+      henNoi = 0; trang(S.section).el.classList.remove('noi'); $('#view').css('height', ''); xong();
+    });
+  }
+  // Đang lật trang thì khoan vẽ lại: việc f chờ tới lúc trang đứng yên
+  function khiRanh(f) { if (vuot && (vuot.DangBan() || henNoi)) viecCho.push(f); else f(); }
+  function lamViecCho() { viecCho.splice(0).forEach(function (f) { f(); }); }
+
   /* ============================================================ điều phối hiển thị */
   // Các mục mới (phân tích, đề xuất, nhiều vé, kiểm chứng, xác suất) do mobile/src/sections.js đăng ký qua VLUI.render
   var EXTRA = {};
@@ -871,10 +924,7 @@
   // Thanh chọn loại vé và thanh mục dưới được giữ nguyên, chỉ đổi mục đang chọn, để con trượt chạy liền mạch
   var thanhTab = null;
   function renderNav() {
-    $('#game-list').html(S.games.map(function (g) {
-      return '<button type="button" class="game-item" data-game="' + g.code + '" aria-current="' + (g.code === S.game) + '">' +
-        '<span class="g-name">' + esc(g.label) + '</span><span class="g-when">' + esc(scheduleText(g)) + '</span></button>';
-    }).join(''));
+    if (!HEP.matches) veCotTrai();
     var $gs = $('#game-switch');
     if (!$gs.children('button').length) {
       $gs.append(S.games.map(function (g) {
@@ -885,29 +935,34 @@
     document.documentElement.setAttribute('data-game', S.game);
     $gs.children('button').each(function () { this.setAttribute('aria-pressed', String($(this).attr('data-game') === S.game)); });
     if ($gs[0].clientWidth) CMS.TabPhanDoan.CapNhat($gs[0]);
-    $('#section-nav').html(sections().map(function (s) {
-      return '<a class="nav-item" href="#' + s.id + '"' + (s.id === S.section ? ' aria-current="page"' : '') + '>' + icon(s.id) + '<span>' + esc(s.label) + '</span></a>';
-    }).join(''));
     if (!thanhTab) {
       thanhTab = CMS.ThanhTabDuoi.Tao('#tabbar', { muc: tabMain().map(function (t) { return { href: '#' + t[0], ten: esc(t[1]), icon: '<svg viewBox="0 0 24 24">' + ICON[t[0]] + '</svg>' }; })
         .concat([{ ten: 'Thêm', icon: '<svg viewBox="0 0 24 24">' + ICON.more + '</svg>', thuocTinh: 'data-more' }]) });
     }
-    var i = tabMain().map(function (t) { return t[0]; }).indexOf(S.section);
-    thanhTab.Chon(i < 0 ? tabMain().length : i);
+    thanhTab.Chon(tabCua(viTri(S.section)));
+  }
+  function veCotTrai() { // cột trái, chỉ có ở màn hình rộng
+    $('#game-list').html(S.games.map(function (g) {
+      return '<button type="button" class="game-item" data-game="' + g.code + '" aria-current="' + (g.code === S.game) + '">' +
+        '<span class="g-name">' + esc(g.label) + '</span><span class="g-when">' + esc(scheduleText(g)) + '</span></button>';
+    }).join(''));
+    $('#section-nav').html(sections().map(function (s) {
+      return '<a class="nav-item" href="#' + s.id + '"' + (s.id === S.section ? ' aria-current="page"' : '') + '>' + icon(s.id) + '<span>' + esc(s.label) + '</span></a>';
+    }).join(''));
   }
   function renderStatus() {
     var g = game();
     $('#data-status').html(g.latestNo ? 'Đã có <b>' + fi(g.draws) + ' kỳ</b> ' + esc(g.label) + ', mới nhất là kỳ #' + pad5(g.latestNo) + ' ngày ' + fdate(g.latestDate) + '.' : '');
   }
-  function renderScope() {
+  function phamViHtml() {
     var g = game(), n = g.draws || 0, opts = [[0, 'Toàn bộ' + (n ? ' (' + fi(n) + ' kỳ)' : '')]];
     [500, 200, 100, 50].forEach(function (x) { if (!n || x < n) opts.push([x, x + ' kỳ gần nhất']); });
-    $('#scope').html(opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === S.last ? ' selected' : '') + '>' + o[1] + '</option>'; }).join(''));
-    $('#scope-wrap').toggle(!!section().scope);
+    return opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === S.last ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
   }
+  function renderScope() { $('.chon-pham-vi').html(phamViHtml()); }
   // Đèn nền đứng ở chỗ khác nhau theo từng mục; chuyển mục thì ánh sáng trôi sang chỗ mới
   var DEN = { 'tong-quan': ['0', '0'], 'phan-tich': ['22%', '-4%'], 'cap-so': ['34%', '5%'], 'de-xuat': ['6%', '-6%'], 'nhieu-ve': ['26%', '-8%'], 'kiem-chung': ['-4%', '-6%'], 'xac-suat': ['30%', '-2%'], 'the-le': ['4%', '-10%'], 'lich-su': ['24%', '-9%'], 'thuat-ngu': ['12%', '-12%'] };
-  var tieuDe = null;
+  function doiDen(id) { var nen = DEN[id] || ['0', '0'], troi = document.querySelector('.troi'); troi.style.setProperty('--tx', nen[0]); troi.style.setProperty('--ty', nen[1]); }
   // Việc cần làm sau khi HTML của mục đã nằm trong trang
   var SAU = {
     'tong-quan': function () {
@@ -925,73 +980,166 @@
       });
     }
   };
-  function datView(html, thay) {
-    var $v = $('#view');
-    if (thay && $v.children('.kct.is-loading').length) CMS.KhungChoTai.Thay($v[0], html); else $v.html(html);
-    VLHU.Quet($v);
+  function datView(t, html, thay) {
+    if (thay && t.$v.children('.kct.is-loading').length) CMS.KhungChoTai.Thay(t.$v[0], html); else t.$v.html(html);
+    VLHU.Quet(t.$v);
   }
-  function renderSection() {
-    var sec = section(), nen = DEN[sec.id] || ['0', '0'], troi = document.querySelector('.troi');
-    document.body.setAttribute('data-section', sec.id);
-    troi.style.setProperty('--tx', nen[0]); troi.style.setProperty('--ty', nen[1]);
-    if (!tieuDe) tieuDe = CMS.ChuGonSong.Tao('#page-title', sec.label); else if ($('#page-title').attr('data-chu') !== sec.id) tieuDe.Doi(sec.label);
-    $('#page-title').attr('data-chu', sec.id);
-    if ($('#page-sub').text() !== sec.sub) $('#page-sub').text(sec.sub).removeClass('open');
-    renderScope();
-    document.title = sec.label + ' – ' + game().label + ' – Thống kê Vietlott';
-    renderStage();
-    S.daVe = null;
-    if (sec.id === 'thuat-ngu') { datView(renderTerms()); return; }
-    if (!S.stats) { datView(CMS.KhungChoTai.Html(sec.id === 'phan-tich' || sec.id === 'cap-so' ? 'so' : 'the')); return; }
-    if (S.stats.error) { datView('<div class="alert error">' + esc(S.stats.error) + ' Hãy chọn phạm vi rộng hơn.</div>'); return; }
-    var fn = RENDER[sec.id] || EXTRA[sec.id];
-    datView(fn ? fn() : '<p class="empty">Mục này chưa sẵn sàng.</p>', true);
-    S.daVe = khoaVe();
-    if (SAU[sec.id]) SAU[sec.id]();
-    if (window.VLUI.onRender) window.VLUI.onRender(sec.id);
+  function khungCho(t) { datView(t, CMS.KhungChoTai.Html(t.id === 'phan-tich' || t.id === 'cap-so' ? 'so' : 'the')); }
+  // Vẽ nội dung của trang t; nen: trang đang ẩn, vẽ sẵn để lúc vuốt tới là có ngay
+  function veTrang(t, nen) {
+    var id = t.id, fn = RENDER[id] || EXTRA[id];
+    if (id === 'tong-quan') renderStage(nen);
+    t.khoa = null;
+    if (id !== 'thuat-ngu') {
+      if (!S.stats) { khungCho(t); return; }
+      if (S.stats.error) { datView(t, '<div class="alert error">' + esc(S.stats.error) + ' Hãy chọn phạm vi rộng hơn.</div>'); return; }
+    }
+    datView(t, fn ? fn() : '<p class="empty">Mục này chưa sẵn sàng.</p>', !nen);
+    t.khoa = khoaVe(id); t.phu = phuVe(id);
+    if (SAU[id]) SAU[id]();
+    if (window.VLUI.onRender) window.VLUI.onRender(id);
   }
-  // Khóa của nội dung đang hiện: dữ liệu tải lại mà không có gì mới thì không vẽ lại (đỡ nháy và không chạy lại hiệu ứng)
-  function khoaVe() { var d = S.draws && S.draws[0]; return [S.section, S.game, S.last, d ? d.no + JSON.stringify(d.prizes || []) : 0, S.stats && S.stats.window ? S.stats.window.draws : 0].join('|'); }
-  function go(id) {
-    if (id === 'kiem-tra-ve') id = 'cap-so'; // mục Kiểm tra vé cũ đã gộp vào Cặp số
-    if (id === 'goi-y') id = 'de-xuat';      // mục Gợi ý cũ đã thay bằng Đề xuất bộ số
-    if (!sections().some(function (s) { return s.id === id; })) id = 'tong-quan';
-    var vt = function (x) { return sections().map(function (s) { return s.id; }).indexOf(x); };
-    var same = S.section === id, huong = vt(id) >= vt(S.section) ? 1 : -1;
-    S.section = id;
-    tipHide();
-    closeSheet(true);
-    renderNav();
-    renderSection();
-    if (!same) { window.scrollTo(0, 0); VLHU.VaoTrang($('#view')[0], huong); }
+  function khungTrang() {
+    document.body.setAttribute('data-section', S.section);
+    doiDen(S.section);
+    document.title = section().label + ' – ' + game().label + ' – Thống kê Vietlott';
   }
+  function renderSection() { // vẽ lại trang đang mở
+    var t = trang(S.section), cho = t.$v.children('.kct.is-loading').length;
+    khungTrang(); renderScope(); veTrang(t);
+    if (loaiSang && t.khoa) { if (!cho) VLHU.VaoTrang(t.$v[0], loaiSang); loaiSang = 0; } // vừa đổi loại vé: nội dung mới lướt vào từ phía loại vừa chọn
+    henVeSan();
+  }
+  // Khóa của nội dung một trang: dữ liệu tải lại mà không có gì mới thì không vẽ lại (đỡ nháy và không chạy lại hiệu ứng)
+  function khoaVe(id) {
+    if (id === 'thuat-ngu') return id;
+    var d = S.draws && S.draws[0];
+    return [id, S.game, S.last, d ? d.no + JSON.stringify(d.prizes || []) : 0, S.stats && S.stats.window ? S.stats.window.draws : 0].join('|');
+  }
+  function phuVe(id) { return id === 'cap-so' ? S.pairOf + JSON.stringify(S.ck) : ''; } // số đang xem và vé đang ghép: trang Cặp số tự vẽ khi mở, chỗ khác đổi thì trang đó mới thành cũ
+  function canVe(t) { return t.khoa !== khoaVe(t.id) || t.phu !== phuVe(t.id); }
+  // Trang vừa thành trang đang mở: vẽ nếu chưa có hoặc đã cũ, có rồi thì chỉ cho sân khấu chạy tiếp
+  function hoanTat(t) {
+    if (canVe(t)) veTrang(t); else { if (t.id === 'tong-quan') renderStage(); VLHU.Quet(t.$v); }
+    if (t.id !== 'tong-quan' && window.scrollY < 60) t.ten.Song();
+    henVeSan();
+  }
+  // Mở mục id. lui: bấm nút lùi/tiến của trình duyệt nên về đúng chỗ đang đọc dở, không chạy hiệu ứng vào
+  function go(id, lui) {
+    id = chuan(id); tipHide(); closeSheet(true); vuot.Dung();
+    if (id === S.section) return;
+    var t = trang(id), huong = viTri(id) > viTri(S.section) ? 1 : -1;
+    roiTrang(); S.section = id; huongVuot = huong;
+    bayTrang(t, lui ? t.y : 0); khungTrang(); renderNav(); hoanTat(t);
+    if (lui) window.scrollTo(0, t.y); else VLHU.VaoTrang(t.$v[0], huong);
+    lamViecCho();
+  }
+  // Đi tới một mục từ trong ứng dụng. Bản cài trên iPhone không ghi lịch sử trang: có lịch sử thì vuốt từ mép màn hình là cử chỉ
+  // lùi trang của máy, trang bị trượt hai lần (một lần của máy, một lần của ứng dụng).
+  function di(id) {
+    id = chuan(id); vuot.Dung();
+    if (id !== S.section) history[CAI_IOS ? 'replaceState' : 'pushState'](null, '', '#' + id);
+    go(id);
+  }
+  function moCapSo() { if (S.section === 'cap-so') { closeSheet(true); renderSection(); } else di('cap-so'); }
   function setGame(c) {
     if (!c || c === S.game) return;
+    var tt = S.games.map(function (g) { return g.code; });
+    loaiSang = tt.indexOf(c) > tt.indexOf(S.game) ? 1 : -1;
     S.game = c; S.stats = null; S.draws = null; S.pairOf = null;
-    save(); renderNav(); renderStatus(); renderSection(); loadGameData();
+    save(); renderNav(); renderStatus();
+    // Dữ liệu loại kia thường đã tính sẵn nên có gần như ngay: giữ nội dung cũ thêm một nhịp, chưa có thì mới hiện khung chờ
+    var $v = $('#view').addClass('doi-loai');
+    setTimeout(function () { khiRanh(function () { if (S.game === c && !S.stats) renderSection(); }); $v.removeClass('doi-loai'); }, 160);
+    loadGameData();
+  }
+
+  /* ---------------- vuốt ngang để lật trang (vuot.js), vẽ sẵn trang hai bên */
+  function taoVuot() {
+    var $lun = $();
+    vuot = VLVuot.Tao($('#content')[0], {
+      duoc: function (c) { // mở trong trình duyệt thì hai mép màn hình là của cử chỉ lùi/tiến
+        return HEP.matches && !$('.lop').length && !document.body.classList.contains('go-phim') && (CAI_IOS || (c.clientX > 24 && c.clientX < window.innerWidth - 24));
+      },
+      hien: function () { return trang(S.section).el; },
+      ke: function (h) {
+        var s = SECTIONS[viTri(S.section) + h]; if (!s) return null;
+        var t = trang(s.id); cat(t, true);
+        if (canVe(t)) { t.khoa = null; t.y = 0; if (t.id === 'tong-quan') renderStage(true); khungCho(t); } // chưa kịp vẽ sẵn: hiện tiêu đề và khung chờ, lật xong thì vẽ nốt
+        return t.el;
+      },
+      bam: function (el) {
+        clearTimeout(henSan); tipHide();
+        $lun = $(el).closest('.cell, .btn, .icon-btn, .num-btn .ball, .ball-btn .ball, .hoc .ball').addClass('thoi-lun');
+      },
+      di: function (p) { thanhTab.Keo(tabCua(viTri(S.section) + p)); },
+      tha: function (h, v) {
+        $lun.removeClass('thoi-lun');
+        var i = viTri(S.section) + h;
+        thanhTab.Tha(tabCua(i), v);
+        doiDen(SECTIONS[i].id);
+        document.documentElement.classList.toggle('cuon', (h ? trang(SECTIONS[i].id).y : window.scrollY) > 6);
+      },
+      xong: function (h) {
+        if (!h) { if (!henNoi) { lamViecCho(); henVeSan(); } return; }
+        var t = trang(SECTIONS[viTri(S.section) + h].id);
+        roiTrang(); S.section = t.id; huongVuot = h;
+        bayTrang(t, t.y, true); khungTrang(); renderNav();
+        history.replaceState(null, '', '#' + t.id);
+        thaNoi(function () { lamViecCho(); hoanTat(t); });
+      }
+    });
+    document.addEventListener('touchstart', function () { dangCham = true; }, { passive: true });
+    ['touchend', 'touchcancel'].forEach(function (k) { document.addEventListener(k, function (e) { dangCham = e.touches.length > 0; }, { passive: true }); });
+    if (HEP.addEventListener) HEP.addEventListener('change', function () { $.each(T, function (k, t) { if (t.id !== S.section) cat(t); }); renderNav(); henVeSan(); });
+  }
+  // Rảnh tay thì vẽ sẵn trang ngay sau và ngay trước, mỗi lượt một trang, nên vuốt sang là thấy nội dung thật
+  function henVeSan(ms) { clearTimeout(henSan); if (HEP.matches && !phimTab) henSan = setTimeout(veSan, ms || 700); }
+  function veSan() {
+    if (!S.stats || S.stats.error || document.hidden || !window.VLNEN.Co()) return; // có dữ liệu hoặc mở lại ứng dụng thì được hẹn lại; máy không có luồng nền thì thôi, tính trên trang sẽ khựng
+    var dang = trang(S.section), i = viTri(S.section);
+    if (dangCham || dangQuay || henNoi || vuot.DangBan() || $('.lop').length || dang.$v.find('.kct.is-loading').length) { henVeSan(400); return; }
+    var can = [SECTIONS[i + huongVuot], SECTIONS[i - huongVuot]].filter(Boolean).map(function (s) { return trang(s.id); });
+    $.each(T, function (k, t) { if (t !== dang && can.indexOf(t) < 0) cat(t); });
+    var t = can.filter(function (x) { return canVe(x) || !x.el.classList.contains('ke'); })[0];
+    if (!t) { hamNong(); return; }
+    if (canVe(t)) { t.y = 0; cat(t, true); t.el.scrollTop = 0; veTrang(t, true); } else cat(t, true);
+    henVeSan(250);
+  }
+  // Tính sẵn ở luồng nền hai loại vé còn lại, để đổi loại vé là có ngay. Đang ở Phân tích thì tính thêm phần phân tích, là phần lâu nhất.
+  var daNong = {};
+  function hamNong() {
+    var viec = [];
+    S.games.forEach(function (g) {
+      if (!g.latestNo || g.code === S.game) return;
+      ['/api/stats?game=' + g.code + '&last=' + S.last, '/api/draws?game=' + g.code + '&limit=60'].concat(S.section === 'phan-tich' ? '/api/explore?game=' + g.code + '&last=' + S.last : [])
+        .forEach(function (u) { if (daNong[u] !== g.latestNo) viec.push([u, g.latestNo]); });
+    });
+    if (viec.length) { daNong[viec[0][0]] = viec[0][1]; getJson(viec[0][0]).always(function () { henVeSan(300); }); } // mỗi lượt một việc, có việc của người dùng thì nhường
   }
 
   /* ============================================================ tải dữ liệu */
   var loadSeq = 0;
   function loadGameData() {
     var seq = ++loadSeq, code = S.game, last = S.last;
-    $('#view').addClass('loading');
+    trang(S.section).$v.addClass('loading');
     return $.when(getJson('/api/stats?game=' + code + '&last=' + last), getJson('/api/draws?game=' + code + '&limit=60'))
       .done(function (st, dr) {
-        if (seq !== loadSeq) return;
-        S.stats = st;
-        S.draws = $.isArray(dr) ? dr : [];
-        S.loadedAt = Date.now();
-        notice('');
-        if (S.daVe && S.daVe === khoaVe()) { if (S.section === 'tong-quan') renderStage(); return; }
-        renderSection();
+        khiRanh(function () {
+          if (seq !== loadSeq) return;
+          S.stats = st;
+          S.draws = $.isArray(dr) ? dr : [];
+          S.loadedAt = Date.now();
+          notice('');
+          if (trang(S.section).khoa !== khoaVe(S.section)) renderSection(); else { if (S.section === 'tong-quan') renderStage(); henVeSan(); }
+        });
       })
       .fail(function (m) {
         if (seq !== loadSeq) return;
         notice('error', esc(m) + ' Hãy kiểm tra kết nối mạng rồi mở lại ứng dụng.');
         if (LC) LC.Tron(false);
       })
-      .always(function () { if (seq === loadSeq) $('#view').removeClass('loading'); });
+      .always(function () { if (seq === loadSeq) $('.view').removeClass('loading'); });
   }
   function loadGames() {
     return getJson('/api/games').done(function (list) {
@@ -1031,7 +1179,8 @@
     S: S, LEVEL: LEVEL, render: EXTRA,
     esc: esc, pad2: pad2, pad5: pad5, fi: fi, fd: fd, fpct: fpct, fprob: fprob, fdate: fdate, weekday: weekday, money: money, moneyShort: moneyShort, toInt: toInt,
     fa: fa, MUI: MUI, ball: ball, ballsHtml: ballsHtml, kyHtml: kyHtml, head: head, badge: badge, colChart: colChart, rankList: rankList, chartW: chartW, niceStep: niceStep, heatClass: heatClass,
-    getJson: getJson, game: game, specialPick: specialPick, notice: notice, flash: flash, toast: toast, go: go, rerender: renderSection,
+    getJson: getJson, game: game, specialPick: specialPick, notice: notice, flash: flash, toast: toast, di: di, rerender: renderSection, khiRanh: khiRanh,
+    cuTrang: function (el) { var t = T[$(el).closest('.trang').attr('data-trang')]; if (t) t.khoa = null; }, // lần mở tới phải vẽ lại trang chứa el
     icon: icon, soVe: soVe, duBao: duBao, lv: lv, term: term, qm: qm, howto: howto, openSheet: openSheet, closeSheet: closeSheet, moneyParts: moneyParts,
     drawAt: drawAt, whenText: whenText, cdInner: cdInner
   };
@@ -1046,7 +1195,9 @@
     setInterval(tickCountdowns, 1000);
     // Quay lại tab sau một lúc thì tải lại dữ liệu để hiện kỳ quay mới nhất
     var refreshIfStale = function () {
-      if (document.visibilityState === 'hidden' || !S.stats || Date.now() - (S.loadedAt || 0) < 60000) return;
+      if (document.visibilityState === 'hidden' || !S.stats) return;
+      henVeSan();
+      if (Date.now() - (S.loadedAt || 0) < 60000) return;
       loadGames();
       loadGameData();
     };
@@ -1065,7 +1216,12 @@
         var t = $(this).attr('data-tip'); if (t) tipShow(t, e.clientX, e.clientY);
       })
       .on('click', '.gs-item, .game-item', function () { setGame(String($(this).attr('data-game'))); })
-      .on('click', '.slv-dong', function () { var c = String($(this).attr('data-loai')); if (c !== S.game) { setGame(c); window.scrollTo({ top: 0, behavior: VLHU.GiamChuyenDong ? 'auto' : 'smooth' }); } else location.hash = '#xac-suat'; })
+      .on('click', '.slv-dong', function () { var c = String($(this).attr('data-loai')); if (c !== S.game) { setGame(c); lenDau(); } else di('xac-suat'); })
+      .on('click', 'a[href^="#"]', function (e) { // liên kết tới một mục; bấm lại tab của mục đang mở thì lên đầu trang
+        var id = this.getAttribute('href').slice(1); if (!muc(id) || e.which > 1 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        if (id !== S.section) di(id); else if ($(this).hasClass('ttd-tab')) lenDau();
+      })
       .on('click', '[data-update]', update)
       .on('click', '[data-more]', openMore)
       .on('click', '[data-close]', function () { closeSheet(this.tagName === 'A'); })
@@ -1080,8 +1236,7 @@
       .on('change', '[data-tech-toggle]', function () { setTech(this.checked); })
       .on('click', '[data-pair-of]', function () {
         S.pairOf = +$(this).attr('data-pair-of');
-        closeSheet(true);
-        if (location.hash === '#cap-so') go('cap-so'); else location.hash = '#cap-so';
+        moCapSo();
       })
       .on('click', '[data-add-num]', function () {
         var n = +$(this).attr('data-add-num'), g = game(), cur = pickedNums();
@@ -1091,13 +1246,16 @@
         S.ck = { game: S.game, nums: cur.map(pad2).join(' '), sp: curSp() };
         S.pairOf = n;
         toast('success', 'Đã thêm số ' + pad2(n) + ' vào vé (' + cur.length + '/' + g.nMain + ' số).');
-        closeSheet(true);
-        if (location.hash === '#cap-so') go('cap-so'); else location.hash = '#cap-so';
+        moCapSo();
       })
-      .on('keydown', function (e) { if (e.key === 'Escape') { closeSheet(); tipHide(); } });
-    $('#page-sub').on('click', function () { $(this).toggleClass('open'); });
+      .on('keydown', function (e) {
+        if (e.key === 'Escape') { closeSheet(); tipHide(); }
+        if (e.key === 'Tab' && !phimTab) { phimTab = true; $.each(T, function (k, t) { if (t.id !== S.section) cat(t); }); } // dùng bàn phím: ẩn hẳn các trang bên cạnh để con trỏ không lạc vào đó
+      });
     // Lồng cầu: nút trộn và nút nghiêng theo điện thoại (iPhone hỏi quyền chuyển động ở lần bấm đầu)
-    $('#stage')
+    $('#view')
+      .on('click', '.page-sub', function () { $(this).toggleClass('open'); })
+      .on('change', '.chon-pham-vi', function () { S.last = +$(this).val() || 0; save(); renderScope(); loadGameData(); })
       .on('click', '#lc-tron', function () { if (dangQuay) return; LC.Tron(true); setTimeout(function () { if (!dangQuay) LC.Tron(false); }, 1500); })
       .on('click', '#lc-nghieng', function () {
         var $n = $(this), bat = $n.attr('aria-pressed') !== 'true';
@@ -1107,7 +1265,8 @@
         });
       });
     CMS.LenDauTrang.Tao();
-    CMS.VienSang.Tao('#content', '.panel, .set-card, .kpi, .howto, .board, .rollbar');
+    CMS.VienSang.Tao('#content', ['panel', 'set-card', 'kpi', 'howto', 'board', 'rollbar'].map(function (l) { return '.hien .' + l; }).join(', '));
+    taoVuot();
     // Thanh trên trong suốt khi ở đầu trang, cuộn xuống thì có nền mờ
     // Kéo quá đầu trang rồi thả tay để cập nhật: iPhone báo vị trí cuộn âm khi kéo quá đầu, nút Cập nhật xoay theo tay. Máy không báo số âm thì bỏ qua.
     var cuonRaf = 0, keoDau = 0, KEO = 84, xetCuon = function () {
@@ -1120,11 +1279,12 @@
     // Mở bàn phím thì ẩn thanh mục dưới, nhường chỗ cho ô nhập
     var phimT = 0, camUng = window.matchMedia('(pointer: coarse)').matches;
     $(document).on('focusin focusout', '.nm-in, .inp', function (e) { if (!camUng) return; clearTimeout(phimT); var mo = e.type === 'focusin'; phimT = setTimeout(function () { document.body.classList.toggle('go-phim', mo); }, mo ? 0 : 160); });
-    $(window).on('scroll', function () { if (!$tip.prop('hidden')) tipHide(); }).on('hashchange', function () { go(location.hash.slice(1)); });
+    $(window).on('scroll', function () { if (!$tip.prop('hidden')) tipHide(); }).on('hashchange', function () { go(location.hash.slice(1), true); });
+    try { history.scrollRestoration = 'manual'; } catch (e) { /* bỏ qua */ }
 
     // Gắn nhãn cột vào từng ô của mọi bảng, để trên điện thoại bảng hiện thành thẻ có nhãn (không phải cuộn ngang)
-    function labelTables() {
-      $('#view table.data').each(function () {
+    function labelTables($p) {
+      $p.find('table.data').each(function () {
         var heads = $(this).find('thead th').map(function () { return $(this).text().replace(/[▲▼]/g, '').trim(); }).get();
         $(this).find('tbody tr').each(function () {
           var col = 0;
@@ -1137,14 +1297,14 @@
       });
     }
     // Nội dung thêm vào trang lúc nào cũng được gắn nhãn cột và hiệu ứng; các thành phần tự vẽ (data-tu-ve) thì bỏ qua
-    var choQuet = 0;
+    var choQuet = 0, canQuet = [];
     new MutationObserver(function (ds) {
-      var can = ds.some(function (m) {
-        return !(m.target.closest && m.target.closest('[data-tu-ve], .sll, .vdi, .seg, .slip')) && [].some.call(m.addedNodes, function (n) { return n.nodeType === 1 && !/^(vs|tpd-th|sll|an-chu)$/.test(n.className); });
+      ds.forEach(function (m) {
+        var p = m.target.closest && !m.target.closest('[data-tu-ve], .sll, .vdi, .seg, .slip, .stage, .content-head') && m.target.closest('.trang');
+        if (p && canQuet.indexOf(p) < 0 && [].some.call(m.addedNodes, function (n) { return n.nodeType === 1 && !/^(vs|tpd-th|sll|an-chu)$/.test(n.className); })) canQuet.push(p);
       });
-      if (can && !choQuet) choQuet = requestAnimationFrame(function () { choQuet = 0; labelTables(); VLHU.Quet($('#view')); });
+      if (canQuet.length && !choQuet) choQuet = requestAnimationFrame(function () { choQuet = 0; canQuet.splice(0).forEach(function (p) { labelTables($(p)); VLHU.Quet($(p)); }); });
     }).observe(document.getElementById('view'), { childList: true, subtree: true });
-    $('#scope').on('change', function () { S.last = +$(this).val() || 0; save(); loadGameData(); });
 
     $('#view')
       .on('click', '.seg [data-metric]', function () {
@@ -1187,7 +1347,7 @@
       .on('click', '#ck-clear', function () {
         var cu = S.ck;
         setTicket([], '');
-        toast('info', 'Đã xóa các số trong vé.', { nut: 'Hoàn tác', bam: function () { if (cu && cu.game === S.game && S.section === 'cap-so') setTicket(selNums(cu.nums, game()), cu.sp); } });
+        toast('info', 'Đã xóa các số trong vé.', { nut: 'Hoàn tác', bam: function () { if (cu && cu.game === S.game) setTicket(selNums(cu.nums, game()), cu.sp); } });
       })
       .on('change', '#ck-sp', function () { S.ck = { game: S.game, nums: pickedNums().map(pad2).join(' '), sp: $(this).val() || '' }; $('#ve-cua-ban').html(ticketRowHtml()); autoCheck(); })
       .on('click', '#ck-xem', function () { VLHU.Cuon($('#ck-pairs')[0]); })
@@ -1202,7 +1362,7 @@
       })
       .on('click', '[data-check]', function () {
         S.ck = { game: S.game, nums: $(this).attr('data-check'), sp: $(this).attr('data-sp') || '' };
-        if (location.hash === '#cap-so') renderSection(); else location.hash = '#cap-so';
+        moCapSo();
       })
       .on('click', '#cross-run', function () {
         var $b = $(this).prop('disabled', true).text('Đang đối chiếu…');
@@ -1217,11 +1377,9 @@
       });
 
 
-    var h = location.hash.slice(1);
-    if (h === 'kiem-tra-ve') h = 'cap-so';
-    if (h === 'goi-y') h = 'de-xuat';
-    S.section = sections().some(function (s) { return s.id === h; }) ? h : 'tong-quan';
+    S.section = chuan(location.hash.slice(1));
     renderNav();
+    bayTrang(trang(S.section), 0);
     renderSection();
     // Lần đầu dùng giao diện mới: nền tối được bật sẵn (index.html), báo một lần và cho đổi lại ngay
     if (window.VL_DOI_TOI) setTimeout(function () { toast('info', 'Giao diện mới dùng nền tối cho hợp màn hình iPhone X. Đổi ở mục Thêm, phần Giao diện.', { nut: 'Theo máy', bam: function () { applyTheme('auto'); }, giu: 8000 }); }, 3600);

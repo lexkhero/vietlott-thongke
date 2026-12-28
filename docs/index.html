@@ -30,8 +30,8 @@
       try { var g = JSON.parse(localStorage.getItem('vietlott-ui') || '{}').game; if (g) r.setAttribute('data-game', g); } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=a5f955b1">
-  <link rel="stylesheet" href="css/thanh-phan.css?v=b3e85459">
+  <link rel="stylesheet" href="css/style.css?v=c7173c04">
+  <link rel="stylesheet" href="css/thanh-phan.css?v=8d531d0f">
 </head>
 <body data-section="tong-quan">
   <a class="skip" href="#content">Tới nội dung</a>
@@ -58,18 +58,7 @@
     </aside>
 
     <main class="content" id="content" tabindex="-1">
-      <section class="stage toi" id="stage" aria-label="Kết quả kỳ mới nhất" hidden></section>
-      <div class="content-head">
-        <div class="ch-title">
-          <h1 id="page-title">Tổng quan</h1>
-          <p class="page-sub" id="page-sub"></p>
-        </div>
-        <label class="scope" id="scope-wrap">
-          <span>Phạm vi thống kê</span>
-          <select id="scope"></select>
-        </label>
-      </div>
-      <div id="notice" role="status" aria-live="polite"></div>
+      <!-- Mỗi mục là một trang riêng trong này (app.js dựng), vuốt ngang để lật -->
       <div id="view"></div>
     </main>
   </div>
@@ -83,13 +72,14 @@
 
   <script src="lib/jquery/dist/jquery.min.js?v=2fccdd3e"></script>
   <script src="js/engine.js?v=0f40f449"></script>
-  <script src="js/shim.js?v=51d0a1a7"></script>
-  <script src="js/thanh-phan.js?v=78b3b205"></script>
-  <script src="js/web/long-cau.js?v=6c9c8f38"></script>
-  <script src="js/web/hieu-ung.js?v=926a2c99"></script>
+  <script src="js/shim.js?v=052352c5"></script>
+  <script src="js/thanh-phan.js?v=f0c27d8f"></script>
+  <script src="js/web/long-cau.js?v=7d11531d"></script>
+  <script src="js/web/hieu-ung.js?v=ec53764d"></script>
+  <script src="js/web/vuot.js?v=ce458ec6"></script>
   <script src="js/web/terms.js?v=90a432dd"></script>
-  <script src="js/web/app.js?v=464dd988"></script>
-  <script src="js/web/sections.js?v=4071b266"></script>
+  <script src="js/web/app.js?v=7fb28ee9"></script>
+  <script src="js/web/sections.js?v=2dc18d0c"></script>
   <script>
     if ('serviceWorker' in navigator) {
       var hadController = !!navigator.serviceWorker.controller, lastReload = 0;
