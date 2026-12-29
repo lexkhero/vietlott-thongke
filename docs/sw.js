@@ -1,5 +1,5 @@
 /* Service worker: giao diện lưu sẵn để mở nhanh/offline; dữ liệu (data/) luôn thử mạng trước. */
-const VERSION = '43f2f78771';
+const VERSION = 'd378df5b90';
 const SHELL = 'vl-shell-' + VERSION;
 const DATA = 'vl-data';
 const FILES = ["./","./index.html","./css/style.css","./css/thanh-phan.css","./lib/jquery/dist/jquery.min.js","./js/engine.js","./js/shim.js","./js/worker.js","./js/thanh-phan.js","./js/web/long-cau.js","./js/web/hieu-ung.js","./js/web/vuot.js","./js/web/app.js","./js/web/sections.js","./js/web/terms.js","./manifest.webmanifest","./icons/icon-180-8f00bbfa.png","./icons/icon-192-d2280702.png"];

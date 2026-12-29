@@ -10,7 +10,7 @@
   var X = {
     tab: 'tan-suat', win: 0, unit: 'year', explore: null,
     strat: 'rare', count: 5, seed: 1, diversify: true, useW: false, weights: {}, prop: null,
-    budget: 100000, pfStrat: 'rare', pfSeed: 1, pf: null, curve: 'ensemble'
+    budget: 100000, pfStrat: 'rare', pfSeed: 1, pf: null, curve: 'ensemble', luu: null, moLuu: false
   };
   var PICKS_KEY = 'vietlott-picks';
 
@@ -356,6 +356,11 @@
       return '<label style="--v:' + v + '">' + esc(stratName(id)) + ' <b data-wv="' + id + '">' + v + '</b><input type="range" min="0" max="5" step="1" value="' + v + '" data-w="' + id + '"></label>';
     }).join('');
     return U.howto('Mọi bộ số có cùng cơ hội trúng, không cách nào đoán được số sắp ra. Thứ tính được là <b>nếu trúng thì phải chia với bao nhiêu người</b>, nên cách chọn mặc định là các bộ ít người chọn nhất ' + qm('ua-chuong', 'Số được nhiều người chọn') + '. Các cách còn lại để so sánh. Điểm 0–100 cho biết bộ số hợp với cách chọn đến đâu, không phải khả năng trúng.') +
+      '<details class="luu" id="dx-luu"' + (X.moLuu ? ' open' : '') + '><summary>' + U.fa('ticket') + '<span><b>Các bộ số đã lưu</b><small id="dx-luu-tt"></small></span>' + U.MUI + '</summary><div class="luu-noi"><div id="dx-picks"></div>' +
+      more('Chuyển sang lần cài khác', '<p class="note">Khi thêm lại ứng dụng vào Màn hình chính (để có biểu tượng mới), điện thoại coi đó là ứng dụng mới nên các bộ số đã lưu không đi theo. Sao chép mã ở ứng dụng cũ, rồi dán vào ô này ở ứng dụng mới.</p>' +
+        '<div class="set-actions"><button type="button" class="btn btn-light btn-sm" id="pk-chep">' + U.fa('copy') + '<span>Sao chép mã</span></button></div>' +
+        '<div id="pk-form"><label class="nhan-o" for="pk-ma" style="margin-top:16px">Mã từ ứng dụng cũ</label><textarea class="inp" id="pk-ma" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><p class="goi-y" id="pk-goi"></p>' +
+        '<div class="set-actions"><button type="button" class="btn btn-sm" id="pk-mo">' + U.fa('paste') + 'Khôi phục</button></div></div>').replace('<details class="more"', '<details class="more" id="pk-hop"') + '</div></details>' +
       '<section class="panel"><div class="form-row"><label class="field"><span>Cách chọn số</span><select id="dx-strat"' + (X.useW ? ' disabled' : '') + '>' + opts + '</select></label>' +
       '<div class="field"><span class="nhan-o">Số bộ</span><div class="seg" role="group" aria-label="Số bộ" data-khoa="dx-count">' + [1, 3, 5, 10, 20].map(function (c) { return '<button type="button" data-count="' + c + '" aria-pressed="' + (X.count === c) + '">' + c + '</button>'; }).join('') + '</div></div>' +
       '<div class="field"><label class="switch"><input type="checkbox" id="dx-div"' + (X.diversify ? ' checked' : '') + '>Các bộ ít trùng nhau</label><p class="goi-y">Bật: các bộ sau tránh trùng số và trùng cặp với bộ trước để phủ được nhiều kết quả hơn.</p></div>' +
@@ -366,12 +371,7 @@
       '<section class="panel" id="sc-form">' + head('Chấm điểm bộ số của bạn', 'Xem ' + g.nMain + ' số của bạn hợp với từng tiêu chí đến đâu so với các bộ chọn bừa. Điểm không phải khả năng trúng.') +
       '<div id="sc-khung" tabindex="-1"><div id="sc-ma" data-tu-ve></div></div><input type="text" id="sc-nums" class="an-chu" data-ten="Bộ số" tabindex="-1" aria-hidden="true" readonly>' +
       '<p class="goi-y">Gõ liền các số, con trỏ tự sang ô kế. Dán cả dãy số cũng được.' + (U.specialPick(g) ? ' Ô vàng là số đặc biệt, có thể để trống.' : '') + '</p>' +
-      '<div class="nut-hang" style="margin-top:14px"><button class="btn btn-sm" type="button" id="sc-go">' + U.fa('gauge-high') + 'Chấm điểm</button><button class="btn btn-light btn-sm" type="button" id="sc-xoa">' + U.fa('eraser') + 'Nhập lại</button></div></section><div id="sc-out"></div>' +
-      '<section class="panel">' + head('Các bộ số đã lưu', 'Lưu trên chính máy này (không gửi đi đâu); tự đối chiếu khi có kết quả của kỳ tương ứng.') + '<div id="dx-picks"></div>' +
-      more('Chuyển sang lần cài khác', '<p class="note">Khi thêm lại ứng dụng vào Màn hình chính (để có biểu tượng mới), điện thoại coi đó là ứng dụng mới nên các bộ số đã lưu không đi theo. Sao chép mã ở ứng dụng cũ, rồi dán vào ô này ở ứng dụng mới.</p>' +
-        '<div class="set-actions"><button type="button" class="btn btn-light btn-sm" id="pk-chep">' + U.fa('copy') + '<span>Sao chép mã</span></button></div>' +
-        '<div id="pk-form"><label class="nhan-o" for="pk-ma" style="margin-top:16px">Mã từ ứng dụng cũ</label><textarea class="inp" id="pk-ma" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><p class="goi-y" id="pk-goi"></p>' +
-        '<div class="set-actions"><button type="button" class="btn btn-sm" id="pk-mo">' + U.fa('paste') + 'Khôi phục</button></div></div>').replace('<details class="more"', '<details class="more" id="pk-hop"') + '</section>';
+      '<div class="nut-hang" style="margin-top:14px"><button class="btn btn-sm" type="button" id="sc-go">' + U.fa('gauge-high') + 'Chấm điểm</button><button class="btn btn-light btn-sm" type="button" id="sc-xoa">' + U.fa('eraser') + 'Nhập lại</button></div></section><div id="sc-out"></div>';
   };
   function proposeUrl() {
     return '/api/propose?game=' + S.game + '&last=' + S.last + '&strategy=' + (X.useW ? 'custom' : X.strat) + '&count=' + X.count + '&seed=' + X.seed + '&diversify=' + (X.diversify ? 1 : 0) +
@@ -435,8 +435,7 @@
     var L0 = lastDraw(), h = '', nl = r.sets.reduce(function (t, x) { return t + (x.worth || 0); }, 0);
     if (L0) h += '<p class="prev-legend"><span class="ball prev xs" aria-hidden="true"></span><span>Số có chấm vàng đã ra ở kỳ gần nhất (#' + pad5(L0.no) + ', ' + fdate(L0.date) + ').</span></p>';
     h = thuDaQua(r) + h + '<div class="sets">' + r.sets.map(function (s, i) { return setCard(s, i, g); }).join('') + '</div>';
-    h += '<section class="panel"><button type="button" class="btn btn-sm" id="dx-save" style="width:100%">' + U.fa('floppy-disk') + 'Lưu để đối chiếu với kỳ #' + pad5(r.nextNo) + '</button>' +
-      '<p class="note" style="margin-top:11px">Chi phí ' + money(ex.cost) + (nl ? ', tính trung bình nhận lại khoảng ' + tienVe(nl) + '. Phần lớn số tiền đó nằm ở các giải rất khó trúng, riêng các giải cố định trả lại ' : '. Tính trung bình, các giải cố định trả lại ') + money(ex.expectedFixed) + '.</p></section>';
+    h += '<section class="panel">' + khungLuu('dx') + '<p class="note luu-mua">Nếu mua thật ' + (r.sets.length > 1 ? r.sets.length + ' vé này' : 'vé này') + ': hết ' + money(ex.cost) + (nl ? ', tính trung bình nhận lại khoảng ' + tienVe(nl) + '. Phần lớn số tiền đó nằm ở các giải rất khó trúng, riêng các giải cố định trả lại ' : '. Tính trung bình, các giải cố định trả lại ') + money(ex.expectedFixed) + '.</p></section>';
     h += '<section class="panel">' + head(m.name, esc(m.desc), '<span class="tag">' + esc(m.group) + '</span>') +
       '<p class="note"><b>Hạn chế:</b> ' + esc(m.limit) + '</p>' + recordHtml(r) + '</section>';
     h += '<div class="kpis">' + kpi('Cơ hội giải cao nhất của cả ' + r.sets.length + ' bộ', '1 trên ' + fi(1 / ex.pJackpot), ex.distinct + ' bộ khác nhau, bộ nào cũng có cơ hội như nhau') +
@@ -492,7 +491,7 @@
       }, 1500);
     }).fail(function (m) { $('#sc-out').html('<div class="alert error">' + esc(m) + '</div>'); });
   }
-  // ---- lịch sử dự đoán (lưu trên máy)
+  // ---- các bộ số đã lưu (trên máy này): có kết quả của kỳ đã lưu thì dò từng bộ
   function picks() { try { return JSON.parse(localStorage.getItem(PICKS_KEY) || '[]'); } catch (e) { return []; } }
   function savePicks(list) { try { localStorage.setItem(PICKS_KEY, JSON.stringify(list.slice(0, 60))); return true; } catch (e) { return false; } }
   function addPick(game, forNo, label, sets) {
@@ -501,24 +500,133 @@
       sets: sets.map(function (s) { return { numbers: (s.numbers || s).slice(), special: s.special || null }; }) });
     return savePicks(list);
   }
+  function kyMoi() { return S.draws && S.draws[0] ? S.draws[0].no : U.game().latestNo || 0; }
+  // Lúc quay kỳ `no`, nói bằng lời: "hôm nay, 18h". Trống khi đã tới giờ quay mà chưa có kết quả
+  function khiQuay(no) {
+    var g = U.game(), at = no === kyMoi() + 1 && !U.waitingDraw(g) ? U.drawAt(g, 1) : null, t = at ? U.whenText(at) : '';
+    return t.charAt(0).toLowerCase() + t.slice(1);
+  }
+  function tienTrung(v) { return v >= 1e9 ? moneyShort(v) : money(v); }
+  // Các bộ đang có để lưu: ma 'dx' là các bộ đề xuất, còn lại là một phương án ở Tối ưu nhiều vé
+  function nguonLuu(ma) {
+    var r = ma === 'dx' ? X.prop : X.pf, v = ma !== 'dx' && r ? r.variants.filter(function (o) { return o.id === ma; })[0] : r;
+    if (!v || r.game !== S.game) return null;
+    return ma === 'dx' ? { no: r.nextNo, ten: r.strategy.name, bo: r.sets, don: 'bộ' } : { no: kyMoi() + 1, ten: v.name, bo: v.tickets, don: 'vé' };
+  }
+  function khoaBo(ds) { return ds.map(function (s) { return s.numbers.join('.') + '+' + (s.special || ''); }).join(' '); }
+  function daLuu(q) { var k = khoaBo(q.bo); return picks().some(function (p) { return p.game === S.game && p.forNo === q.no && khoaBo(p.sets) === k; }); }
+  // Nút lưu kèm một câu nói rõ bấm vào thì được gì; lưu rồi thì chính chỗ đó báo khi nào có kết quả và cho mở danh sách
+  function khoiLuu(ma) {
+    var q = nguonLuu(ma); if (!q) return '';
+    var n = q.bo.length, khi = khiQuay(q.no), ky = 'kỳ #' + pad5(q.no), dau1 = ma === 'dx' || ma === X.pf.variants[0].id; // nhiều phương án thì chỉ giải thích ở phương án đầu
+    if (daLuu(q)) {
+      return '<div class="luu-xong" role="status">' + U.fa('check') + '<p><b>Đã lưu ' + n + ' ' + q.don + ' cho ' + ky + '</b>' + (khi ? 'Quay ' + khi + '. ' : '') + 'Có kết quả là ứng dụng tự dò và báo ở Tổng quan, ngay dưới các quả bóng.</p></div>' +
+        '<button type="button" class="btn btn-light btn-sm" data-luu-xem="' + q.no + '">' + U.fa('ticket') + 'Xem các bộ đã lưu</button>';
+    }
+    return '<button type="button" class="btn btn-sm' + (dau1 ? '' : ' btn-light') + '" data-luu="' + ma + '">' + U.fa('floppy-disk') + 'Lưu ' + (n > 1 ? n + ' ' : '') + q.don + ' này để dò kết quả</button>' +
+      (dau1 ? '<p class="note">Có kết quả ' + ky + (khi ? ' (quay ' + khi + ')' : '') + ', ứng dụng tự dò từng ' + q.don + ': trùng mấy số, trúng giải nào. Chỉ là ghi lại, không phải mua vé.</p>' : '');
+  }
+  function khungLuu(ma) { var h = khoiLuu(ma); return '<div class="luu-khoi" data-khoi="' + ma + '" data-h="' + dau(h) + '">' + h + '</div>'; }
+  // Chỉ thay nội dung khi có gì khác: phần đang mở không bị đóng lại, nút đang bấm không bị thay
+  function dau(h) { return h.length + '.' + maKiem(h); }
+  function dat($o, h) { if ($o.attr('data-h') !== dau(h)) $o.attr('data-h', dau(h)).html(h); }
+
+  // Gộp kết quả dò của nhiều lần lưu: số bộ, số bộ trúng, trùng nhiều nhất, giải cao nhất, tiền vé, tiền trúng
+  function gopLuu(ds, kq) {
+    var t = { bo: 0, trung: 0, m: 0, tong: 0, giai: '', cao: 0, ve: 0, tien: 0, ky: {} };
+    ds.forEach(function (p) {
+      var r = kq[p.id]; t.ky[p.forNo] = 1; t.ve += r.cost; t.tien += r.prize;
+      r.sets.forEach(function (s) {
+        t.bo++; t.tong += s.m; t.m = Math.max(t.m, s.m);
+        if (s.tier) { t.trung++; if (s.prize > t.cao || !t.giai) { t.cao = s.prize; t.giai = s.tier; } }
+      });
+    });
+    t.soKy = Object.keys(t.ky).length;
+    return t;
+  }
+  function giaiGon(t) { return esc(t.replace(/^Giải (Khuyến Khích|Độc Đắc)/, '$1')); }
+  function loiKhongTrung(t) { return !t.m ? 'không ' + (t.bo > 1 ? 'bộ nào ' : '') + 'trùng số nào' : t.bo > 1 ? 'bộ sát nhất trùng ' + t.m + ' số' : 'trùng ' + t.m + ' số'; }
+  // Một bộ đã lưu: số trùng với kết quả giữ màu, số không trùng mờ đi
+  function boHtml(s, r, d) {
+    var rieng = U.specialPick(U.game()), dacBiet = d && !rieng && d.bonus ? d.bonus[0] : 0;
+    var h = '<span class="balls">' + s.numbers.map(function (n) {
+      var db = n === dacBiet, co = !d || d.main.indexOf(n) >= 0 || db;
+      return U.ball(n, 'sm' + (db ? ' special' : co ? '' : ' flat'), d && co ? (db ? 'Trùng số đặc biệt' : 'Trùng với kết quả') : '');
+    }).join('') + (s.special ? '<span class="sep" aria-hidden="true"></span>' + U.ball(s.special, 'sm' + (!d || r.s ? ' special' : ' flat'), 'Số đặc biệt' + (d && r.s ? ', trùng với kết quả' : '')) : '') + '</span>';
+    if (d) h += '<span class="luu-kq">' + (r.tier ? '<b>' + giaiGon(r.tier) + '</b>' + tienTrung(r.prize).replace(/ đồng$/, '') : r.m || r.s ? 'trùng ' + (r.m ? r.m + ' số' : '') + (r.s ? (r.m ? ' + ' : '') + 'ĐB' : '') : 'không trùng') + '</span>';
+    return '<div class="luu-bo' + (d && r.tier ? ' trung' : '') + '">' + h + '</div>';
+  }
+  function lanLuuHtml(p, r) {
+    var d = r && !r.pending ? r : null, n = p.sets.length, khi = d ? '' : khiQuay(p.forNo), t = d ? gopLuu([p], (function (o) { o[p.id] = d; return o; })({})) : null;
+    var ds = p.sets.map(function (s, i) { return { s: s, r: d ? d.sets[i] : null }; });
+    if (d) ds.sort(function (a, b) { return b.r.prize - a.r.prize || b.r.m - a.r.m || (b.r.s ? 1 : 0) - (a.r.s ? 1 : 0); }); // bộ trúng và bộ sát nhất lên đầu
+    ds = ds.map(function (o) { return boHtml(o.s, o.r, d); });
+    return '<div class="pick" data-pick="' + esc(p.id) + '" data-ky="' + p.forNo + '"><h4>Kỳ #' + pad5(p.forNo) + '</h4>' +
+      '<button type="button" class="btn btn-light btn-sm" data-pick-del="' + esc(p.id) + '" aria-label="Xóa các bộ số lưu cho kỳ #' + pad5(p.forNo) + '">' + U.fa('trash-can') + 'Xóa</button>' +
+      '<p class="note">' + (d ? U.ngayKy({ no: p.forNo, date: d.date }) + '. ' : '') + n + ' bộ' + (p.label ? ' "' + esc(p.label) + '"' : '') + (d ? '' : khi ? '. Quay ' + khi + ', có kết quả là tự dò' : '. Đang chờ kết quả') + '.</p>' +
+      (d ? '<div class="luu-ket"><span>Kết quả</span>' + ballsHtml(d.main, d.bonus, 'sm') + '</div><p class="luu-kl' + (t.trung ? ' trung' : '') + '"><b>' + (t.trung ? (n > 1 ? t.trung + ' trong ' + n + ' bộ trúng, cao nhất ' : 'Trúng ') + esc(t.giai) : 'Không trúng, ' + loiKhongTrung(t)) + '.</b> Nếu mua thật: hết ' + money(t.ve) + ', trúng ' + tienTrung(t.tien) + '.</p>' : '') +
+      '<div class="luu-ds">' + ds.slice(0, 5).join('') + '</div>' + (ds.length > 5 ? more('Xem thêm ' + (ds.length - 5) + ' bộ', '<div class="luu-ds">' + ds.slice(5).join('') + '</div>') : '') + '</div>';
+  }
+  // Tổng kết từ hai lần đã dò trở lên: đây là chỗ thấy các bộ đề xuất có hơn chọn bừa hay không.
+  // Sai số tính theo số kỳ chứ không theo số bộ, vì các bộ của cùng một kỳ đi cùng nhau: thà nói "chưa rõ" còn hơn khen nhầm.
+  function tongLuuHtml(ds, kq) {
+    var xong = ds.filter(function (p) { return kq[p.id] && !kq[p.id].pending; }); if (xong.length < 2) return '';
+    var g = U.game(), t = gopLuu(xong, kq), k = g.nMain, M = g.max, bua = k * k / M, tb = t.tong / t.bo, sai = 2 * Math.sqrt(bua * (1 - k / M) * (M - k) / (M - 1) / t.soKy);
+    return '<div class="facts luu-tong">' + fact('Đã dò', fi(t.bo) + ' bộ, ' + fi(t.soKy) + ' kỳ') +
+      fact('Mỗi bộ trùng trung bình', fd(tb, 2) + ' số', '', 'Chọn bừa thì trùng ' + fd(bua, 2) + ' số. ' + (Math.abs(tb - bua) <= sai ? 'Chênh lệch này vẫn trong mức may rủi.' : tb > bua ? 'Đang hơn chọn bừa, cần theo dõi thêm.' : 'Đang kém chọn bừa, cần theo dõi thêm.')) +
+      fact('Số bộ trúng giải', fi(t.trung) + ' / ' + fi(t.bo)) + fact('Nếu mua thật', 'hết ' + money(t.ve) + '<br>trúng ' + tienTrung(t.tien)) + '</div>';
+  }
+  // Những dòng nhắc tới các bộ đã lưu: dưới các quả bóng và ở khung kỳ tới của Tổng quan, đầu trang Đề xuất, các nút lưu
+  function veDongLuu() {
+    var L = X.luu, kq = L.kq, moi = kyMoi(), tt;
+    var coKq = function (p) { return kq[p.id] && !kq[p.id].pending; };
+    var vua = L.ds.filter(function (p) { return p.forNo === moi; }), cho = L.ds.filter(function (p) { return p.forNo === moi + 1; }), dang = vua.some(function (p) { return !coKq(p); });
+    var dem = function (a) { return a.reduce(function (t, p) { return t + p.sets.length; }, 0); }, nCho = dem(cho), khi = khiQuay(moi + 1), t = vua.length && !dang ? gopLuu(vua, kq) : null;
+    var dong = function (ky, chinh, phu, cls) { return '<button type="button" class="luu-dong' + (cls || '') + '" data-luu-xem="' + ky + '">' + U.fa('ticket') + '<span><b>' + chinh + '</b>' + (phu ? '<small>' + phu + '</small>' : '') + '</span>' + U.fa('chevron-right') + '</button>'; };
+    $('.stage-luu').each(function () {
+      dat($(this), !vua.length ? '' : dang || U.coKyMoi() ? dong(moi, 'Đang dò ' + dem(vua) + ' bộ đã lưu…') : t.trung ? dong(moi, (t.trung > 1 ? t.trung + ' bộ đã lưu trúng, ' : 'Trúng ' + giaiGon(t.giai) + ', ') + tienTrung(t.tien), (t.trung > 1 ? 'Cao nhất ' + giaiGon(t.giai) : t.bo > 1 ? '1 trong ' + t.bo + ' bộ đã lưu' : 'Bộ đã lưu') + ', tính như đã mua vé', ' trung') :
+        dong(moi, (t.bo > 1 ? t.bo + ' bộ đã lưu' : 'Bộ đã lưu') + ' không trúng', loiKhongTrung(t).replace(/^./, function (c) { return c.toUpperCase(); })));
+    });
+    $('.next-luu').each(function () { dat($(this), nCho ? dong(moi + 1, nCho + ' bộ đã lưu ' + (khi ? 'sẽ được dò ở kỳ này' : 'chờ kết quả kỳ #' + pad5(moi + 1))) : ''); });
+    if (nCho) tt = nCho + ' bộ chờ dò kỳ #' + pad5(moi + 1) + (khi ? ' (' + khi + ')' : '');
+    else if (t) tt = 'Kỳ #' + pad5(moi) + ': ' + (t.trung ? t.trung + ' bộ trúng, ' + tienTrung(t.tien) : t.bo > 1 ? 'không bộ nào trúng' : 'không trúng');
+    else tt = L.ds.length ? dem(L.ds) + ' bộ, bấm để xem kết quả dò' : 'Chưa có bộ nào của ' + esc(U.game().label);
+    $('#dx-luu-tt').html(tt);
+    $('.luu-khoi').each(function () { dat($(this), khoiLuu($(this).attr('data-khoi'))); });
+  }
+  function veLuu() {
+    var ds = X.luu.ds, kq = X.luu.kq, khac = {}, h;
+    veDongLuu();
+    picks().forEach(function (p) { if (p.game !== S.game) khac[p.game] = 1; });
+    var ten = S.games.filter(function (x) { return khac[x.code]; }).map(function (x) { return esc(x.label); }).join(' và ');
+    if (!ds.length) h = '<p class="note">Bấm nút lưu dưới các bộ số đề xuất: quay xong, ứng dụng tự dò từng bộ và ghi kết quả vào đây. Lưu nhiều kỳ sẽ thấy các bộ đề xuất có hơn chọn bừa hay không.' + (ten ? ' Bộ đã lưu của ' + ten + ' nằm ở loại vé đó.' : '') + '</p>';
+    else h = ds.map(function (p) { return lanLuuHtml(p, kq[p.id]); }), h = tongLuuHtml(ds, kq) + h.slice(0, 5).join('') + (h.length > 5 ? more('Xem ' + (h.length - 5) + ' lần lưu trước', h.slice(5).join('')) : '') + '<p class="note luu-chan">Các bộ này chỉ nằm trên máy của bạn, không gửi đi đâu.</p>';
+    dat($('#dx-picks'), h);
+  }
   function loadPicks() {
-    var list = picks(), code = S.game, mine = list.filter(function (p) { return p.game === code; });
+    var code = S.game, het = picks(), co = {}, lan = (X.lanDo = (X.lanDo || 0) + 1);
+    var ds = het.filter(function (p) { var k = p.game + p.forNo + khoaBo(p.sets); return co[k] ? false : (co[k] = true); }); // cùng kỳ, cùng các bộ mà lưu nhiều lần thì chỉ giữ một
+    if (ds.length < het.length) savePicks(ds);
+    ds = ds.filter(function (p) { return p.game === code; });
     demMa();
-    if (!mine.length) { $('#dx-picks').html('<p class="empty">Chưa lưu bộ số nào cho ' + esc(U.game().label) + '. Bấm "Lưu để đối chiếu" sau khi đề xuất.</p>'); return; }
-    U.getJson('/api/picks?data=' + encodeURIComponent(JSON.stringify(mine))).done(function (res) {
-      if (S.game !== code) return;
-      var by = {}, cost = 0, prize = 0, done = 0;
-      res.forEach(function (r) { by[r.id] = r; });
-      var rows = mine.map(function (p) {
-        var r = by[p.id] || { pending: true }, bestM = 0;
-        if (!r.pending) { done++; cost += r.cost; prize += r.prize; r.sets.forEach(function (s) { bestM = Math.max(bestM, s.m); }); }
-        return '<div class="pick" data-pick="' + esc(p.id) + '"><h4>Kỳ #' + pad5(p.forNo) + ' <span>' + esc(p.label || '') + ', ' + p.sets.length + ' bộ</span></h4>' +
-          '<button type="button" class="btn btn-light btn-sm" data-pick-del="' + esc(p.id) + '" aria-label="Xóa các bộ số lưu cho kỳ #' + pad5(p.forNo) + '">' + U.fa('trash-can') + 'Xóa</button>' +
-          (r.pending ? '<p class="note" style="grid-column:1/-1">Kỳ này chưa quay. Kết quả tự đối chiếu khi có.</p>' : ballsHtml(r.main, r.bonus, 'sm') +
-            '<div class="facts">' + fact('Bộ trùng nhiều nhất', bestM + ' số') + fact('Giải cao nhất', r.best ? esc(r.best) : 'không trúng') + fact('Tiền thưởng (nếu đã mua)', money(r.prize)) + '</div>') + '</div>';
-      }).join('');
-      $('#dx-picks').html((done ? '<div class="facts" style="margin-bottom:12px">' + fact('Đã có kết quả', done + ' lần lưu') + fact('Tổng tiền vé (nếu đã mua)', money(cost)) + fact('Tổng tiền trúng (nếu đã mua)', money(prize)) + '</div>' : '') + rows);
-    }).fail(function (m) { $('#dx-picks').html('<div class="alert error">' + esc(m) + '</div>'); });
+    X.luu = { game: code, ds: ds, kq: X.luu && X.luu.game === code ? X.luu.kq : {} };
+    veLuu();
+    if (!ds.length) return;
+    U.getJson('/api/picks?data=' + encodeURIComponent(JSON.stringify(ds))).done(function (res) {
+      U.khiRanh(function () {
+        if (S.game !== code || lan !== X.lanDo) return;
+        X.luu.kq = {}; res.forEach(function (r) { X.luu.kq[r.id] = r; });
+        veLuu();
+      });
+    }).fail(function (m) { if (S.game === code) $('#dx-picks').attr('data-h', '').html('<div class="alert error">' + esc(m) + '</div>'); });
+  }
+  // Mở danh sách các bộ đã lưu ở trang Đề xuất, đứng ngay ở kỳ vừa bấm
+  function xemLuu() {
+    var ky = $(this).attr('data-luu-xem'), cung = S.section === 'de-xuat';
+    X.moLuu = true;
+    if (!cung) U.di('de-xuat');
+    var $d = $('#dx-luu').prop('open', true), $k = $d.find('.pick[data-ky="' + ky + '"]').first();
+    if ($d[0]) VLHU.Cuon($k[0] && $k.prev().length ? $k[0] : $d[0], !cung);
   }
 
   // ---- chuyển các bộ số đã lưu sang lần cài khác: một chuỗi chữ, có mã kiểm để biết dán thiếu hay sai
@@ -554,7 +662,7 @@
   }
   function demMa() { var n = picks().length; $('#pk-chep').prop('disabled', !n).find('span').text(n ? 'Sao chép mã (' + n + ' lần lưu)' : 'Chưa có bộ số nào để sao chép'); }
   function chepMa() {
-    var t = dongMa(picks()), xong = function () { U.toast('success', 'Đã sao chép mã. Mở ứng dụng mới, vào Đề xuất, dán vào ô "Mã từ ứng dụng cũ".'); };
+    var t = dongMa(picks()), xong = function () { U.toast('success', 'Đã sao chép mã. Mở ứng dụng mới, vào Đề xuất, mở "Các bộ số đã lưu" rồi dán vào ô "Mã từ ứng dụng cũ".'); };
     var tay = function () { // trình duyệt không cho ghi bộ nhớ tạm: đặt mã vào ô và bôi đen để tự chép
       var o = $('#pk-ma').val(t)[0]; o.focus(); o.setSelectionRange(0, t.length);
       var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
@@ -615,7 +723,7 @@
     if (!kfTien || !kfTien.kiem.Kiem()) return;
     X.budget = docTien();
     var n = X.budget / TIEN.buoc;
-    load('/api/portfolio?game=' + S.game + '&n=' + n + '&strategy=' + X.pfStrat + '&seed=' + X.pfSeed, '#pf-out', function (r) { X.pf = r; return portfolioHtml(r); }, 'bo');
+    load('/api/portfolio?game=' + S.game + '&n=' + n + '&strategy=' + X.pfStrat + '&seed=' + X.pfSeed, '#pf-out', function (r) { X.pf = r; X.pf.game = S.game; return portfolioHtml(r); }, 'bo');
   }
   function portfolioHtml(r) {
     var g = U.game(), v0 = r.variants[0], co = v0.worth != null;
@@ -630,14 +738,13 @@
         (v.rival != null ? fact('Số người chọn, so với vé trung bình', ratio(v.rival)) : '') + fact('Tiền trúng trung bình khi quay thử', money(Math.round(s.meanPrize))) + fact('Mức dao động của tiền trúng', money(Math.round(s.sdPrize)), 'tech') + '</div>');
     };
     var ve = function (v) { return '<div class="mini-list ve-ds">' + v.tickets.map(function (t) { return '<div>' + ballsHtml(t.numbers, t.special ? [t.special] : null, 'sm') + '</div>'; }).join('') + '</div>'; };
-    var luu = function (v, cls) { return '<div class="set-actions"><button type="button" class="btn btn-sm' + cls + '" data-pf-save="' + v.id + '">' + U.fa('floppy-disk') + 'Lưu ' + r.n + ' vé này để đối chiếu</button></div>'; };
     var h = '<section class="panel">' + head(fi(r.n) + ' vé, ' + money(r.cost), 'Cơ hội trúng giải cao nhất là 1 trên ' + fi(1 / v0.exact.pJackpot) + ', như nhau với mọi cách mua ' + r.n + ' vé khác nhau.') +
       table(['Cách mua', { h: 'Có vé trúng', r: 1 }].concat(co ? [{ h: 'Nhận lại', r: 1 }] : []), r.variants.map(function (v) {
         return ['<b>' + esc(v.name.replace(/ \(.*/, '')) + '</b>', { v: '<b>' + fpct(v.sim.pAny) + '</b>', c: v.sim.pAny >= any - 0.004 ? 'tot' : '' }].concat(co ? [{ v: '<b>' + tienVe(v.worth) + '</b>', c: v.worth >= tien * 0.998 ? 'tot' : '' }] : []);
       }), '', 'gon') + '<p class="note" style="margin-top:10px">"Có vé trúng" là tỷ lệ kỳ có ít nhất một vé trúng, máy quay thử ' + fi(r.sims) + ' kỳ ' + qm('mo-phong', 'Mô phỏng') + '.' +
       (co ? ' "Nhận lại" là mức trung bình ở kỳ tới sau thuế; riêng các giải cố định trả lại ' + money(Math.round(v0.exact.expectedFixed)) + ', cách nào cũng vậy.' : '') + '</p></section>';
     h += '<div class="grid-3">' + r.variants.map(function (v, i) {
-      return '<section class="panel">' + head(v.name, esc(v.note)) + (i || v.tickets.length > 20 ? more('Xem ' + v.tickets.length + ' vé', ve(v)) : ve(v)) + chiTiet(v) + luu(v, i ? ' btn-light' : '') + '</section>';
+      return '<section class="panel">' + head(v.name, esc(v.note)) + (i || v.tickets.length > 20 ? more('Xem ' + v.tickets.length + ' vé', ve(v)) : ve(v)) + chiTiet(v) + khungLuu(v.id) + '</section>';
     }).join('') + '</div>';
     return h + (U.specialPick(g) ? '<p class="note">Với ' + esc(g.label) + ', mua ' + g.bonusMax + ' vé mang đủ ' + g.bonusMax + ' số đặc biệt khác nhau thì kỳ nào cũng có ít nhất một vé trúng (ít nhất là giải Khuyến Khích).</p>' : '');
   }
@@ -837,10 +944,13 @@
 
   /* ============================================================ nối vào app.js */
   var LOADERS = {
-    'tong-quan': loadOverviewExtra, 'phan-tich': loadAnalysis, 'kiem-chung': loadBacktest, 'xac-suat': loadProb,
+    'tong-quan': function () { loadOverviewExtra(); loadPicks(); }, 'phan-tich': loadAnalysis, 'kiem-chung': loadBacktest, 'xac-suat': loadProb,
     'de-xuat': function () { dungOChamDiem(); dungOMa(); runPropose(); loadPicks(); }, 'nhieu-ve': function () { dungOTien(); runPortfolio(); }
   };
   U.onRender = function (id) { if (LOADERS[id] && S.stats && !S.stats.error) LOADERS[id](); };
+  // Bóng của kỳ mới đang ra thì dòng "đã lưu" ở Tổng quan chỉ ghi Đang dò; quả cuối lăn vào hốc xong mới báo kết quả
+  U.kyMoiQuay = function (dang) { setTimeout(U.sauSanKhau, dang ? 0 : 900); };
+  U.sauSanKhau = function () { if (X.luu && X.luu.game === S.game) veDongLuu(); }; // tới giờ quay mà chưa có kết quả: "sẽ được dò" đổi thành "chờ kết quả"
 
   $(function () {
     $('#view')
@@ -874,13 +984,13 @@
       .on('change', '[data-w]', function () { if (X.useW) runPropose(); })
       .on('click', '#dx-go', runPropose)
       .on('click', '#dx-again', function () { X.seed++; runPropose(); })
-      .on('click', '#dx-save', function () {
-        var r = X.prop;
-        if (!r || r.game !== S.game) return;
-        var ok = addPick(S.game, r.nextNo, r.strategy.name, r.sets);
-        U.flash(ok ? 'success' : 'error', ok ? 'Đã lưu ' + r.sets.length + ' bộ số để đối chiếu với kỳ #' + pad5(r.nextNo) + '.' : 'Trình duyệt này không cho lưu dữ liệu.');
+      .on('click', '[data-luu]', function () {
+        var q = nguonLuu($(this).attr('data-luu'));
+        if (!q || daLuu(q)) return;
+        if (!addPick(S.game, q.no, q.ten, q.bo)) { U.flash('error', 'Máy không cho lưu dữ liệu nên chưa lưu được.'); return; }
         loadPicks();
       })
+      .on('click', '[data-luu-xem]', xemLuu)
       .on('click', '#pk-chep', chepMa).on('click', '#pk-mo', khoiPhuc).on('input', '#pk-ma', xetMa)
       .on('click', '[data-pick-del]', function () {
         var id = $(this).attr('data-pick-del');
@@ -899,19 +1009,12 @@
       .on('input', '#pf-budget', function () { dinhDangTien(this); xetTien(true); })
       .on('blur', '#pf-budget', function () { xetTien(); })
       .on('click', '[data-tien]', function () { $('#pf-budget').val(fi(+$(this).attr('data-tien'))); xetTien(); runPortfolio(); })
-      .on('click', '[data-pf-save]', function () {
-        var id = $(this).attr('data-pf-save'), r = X.pf, v = r && r.variants.filter(function (o) { return o.id === id; })[0];
-        if (!v) return;
-        var no = (U.game().latestNo || 0) + 1;
-        var ok = addPick(S.game, no, v.name, v.tickets);
-        U.flash(ok ? 'success' : 'error', ok ? 'Đã lưu ' + v.tickets.length + ' vé để đối chiếu với kỳ #' + pad5(no) + '. Xem ở mục Đề xuất bộ số.' : 'Trình duyệt này không cho lưu dữ liệu.');
-        loadPicks(); // danh sách nằm ở trang Đề xuất, có thể đang được giữ sẵn
-      })
       .on('change', '#bt-curve', function () {
         X.curve = $(this).val();
         var bt = X.ins && X.ins.backtest, o = $('#bt-curve-out .bd')[0]; if (!bt) return;
         if (o && o._bd) { o._bd.Dat(curveKhoang(bt)); $('#bt-curve-ten').text(stratTen(bt)); } else { $('#bt-curve-out').html(curveHtml(bt)); VLHU.Quet($('#bt-curve-out')); }
       })
       .on('click', '#pr-verify', runVerify);
+    document.addEventListener('toggle', function (e) { if (e.target.id === 'dx-luu') X.moLuu = e.target.open; }, true); // trang vẽ lại vẫn giữ danh sách đang mở hay đóng
   });
 })(jQuery);

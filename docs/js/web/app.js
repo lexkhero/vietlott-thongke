@@ -341,6 +341,11 @@
   /* Sân khấu: lồng cầu, khay bóng của kỳ mới nhất, giải thưởng, kỳ quay tiếp theo và đồng hồ đếm ngược.
      Khung dựng một lần rồi giữ nguyên, mỗi lần vẽ lại chỉ thay phần chữ: lồng cầu và đồng hồ chạy liền mạch khi đổi loại vé. */
   var LC = null, dongHo = null, dangQuay = false, luotQuay = 0, XEM_KEY = 'vietlott-da-xem';
+  // Bóng của kỳ mới nhất còn đang ra, hoặc chưa mở xem lần nào: chỗ khác ở Tổng quan chưa được nói trước kết quả
+  var kyMoiQuay = false;
+  function coKyMoi() { var d = S.draws && S.draws[0]; return kyMoiQuay || !!d && S.dropKey !== S.game + ':' + d.no && !VLHU.GiamChuyenDong && soDaXem()[S.game] !== d.no; }
+  function baoKyMoi(b) { if (b === kyMoiQuay) return; kyMoiQuay = b; if (window.VLUI.kyMoiQuay) window.VLUI.kyMoiQuay(b); }
+  function quayXong() { dangQuay = false; baoKyMoi(false); }
   function khungSanKhau() {
     if (LC) return;
     $('#stage').html('<div class="stage-in"><div class="stage-main"><div class="lc-khung">' +
@@ -350,7 +355,7 @@
       '<div class="rack" id="khay" role="group"></div><div id="stage-info"></div></div>' +
       '<aside class="next" id="stage-next" aria-label="Kỳ quay tiếp theo"><div class="next-head"><span class="next-lb">Kỳ quay tiếp theo</span><b></b></div>' +
       '<div class="next-wait" hidden><span class="pulse" aria-hidden="true"></span><span></span><button type="button" class="btn btn-ghost-light btn-sm" data-update>' + fa('rotate') + 'Tải lại</button></div>' +
-      '<div class="dh" id="dong-ho"></div><div class="dhl-pr dhl-vach" id="dong-ho-vach" aria-hidden="true"><i></i></div><div class="next-est"><span></span><b></b></div><p class="next-note"></p></aside></div>');
+      '<div class="dh" id="dong-ho"></div><div class="dhl-pr dhl-vach" id="dong-ho-vach" aria-hidden="true"><i></i></div><div class="next-est"><span></span><b></b></div><p class="next-note"></p><div class="next-luu"></div></aside></div>');
     LC = VLLongCau.Tao($('#long-cau')[0], { cham: function (n, p) { openNumber(n, p); } });
     $('#lc-nghieng').prop('hidden', !LC.CoTheNghieng);
   }
@@ -377,32 +382,33 @@
     b.style.setProperty('--dx', dx.toFixed(1) + 'px'); b.style.setProperty('--vong', (dx / (r.width / 2) * 57.3).toFixed(0) + 'deg');
     $(b).removeClass('cho').addClass('roi').one('animationend', function () { $(this).removeClass('roi'); });
   }
+  function soDaXem() { try { return JSON.parse(localStorage.getItem(XEM_KEY) || '{}'); } catch (e) { return {}; } }
   function daXem(code, no) { // kỳ này đã xem ở lần mở trước chưa (mỗi loại vé nhớ một kỳ)
-    var o = {}; try { o = JSON.parse(localStorage.getItem(XEM_KEY) || '{}'); } catch (e) { /* bỏ qua */ }
-    var roi = o[code] === no; o[code] = no;
+    var o = soDaXem(), roi = o[code] === no; o[code] = no;
     try { localStorage.setItem(XEM_KEY, JSON.stringify(o)); } catch (e) { /* bỏ qua */ }
     return roi;
   }
   function quayKetQua(d) {
     var g = game(), rieng = specialPick(g), ds = d.main.concat(rieng ? [] : d.bonus || []), luot = ++luotQuay, tong = d.main.length + (d.bonus || []).length;
     dangQuay = true; datKhay(d, true);
-    var xong = function () { if (luot !== luotQuay) return; for (var i = ds.length; i < tong; i++) lanVao(i); dangQuay = false; };
+    var xong = function () { if (luot !== luotQuay) return; for (var i = ds.length; i < tong; i++) lanVao(i); quayXong(); };
     if (daXem(g.code, d.no) || VLHU.GiamChuyenDong) { // kỳ cũ: bóng lăn ra ngay, không phải chờ
       LC.Tron(false); LC.Dat({ khoa: g.code, max: g.max, bo: ds });
       ds.forEach(function (n, i) { setTimeout(function () { if (luot === luotQuay) lanVao(i, VLHU.GiamChuyenDong); }, VLHU.GiamChuyenDong ? 0 : 160 + i * 70); });
       setTimeout(xong, VLHU.GiamChuyenDong ? 0 : 160 + ds.length * 70);
       return;
     }
+    baoKyMoi(true);
     LC.Tron(false); LC.Dat({ khoa: g.code, max: g.max, bo: [] });
     LC.Quay(ds, function (i, ngay) { if (luot === luotQuay) lanVao(i, ngay); }).then(xong);
   }
-  function dungQuay() { if (dangQuay) { luotQuay++; dangQuay = false; LC.BoQua(); } }
+  function dungQuay() { if (dangQuay) { luotQuay++; LC.BoQua(); quayXong(); } }
   function nghiSanKhau() { if (dangQuay) { dungQuay(); renderStage(true); } else if (LC) LC.Nghi(true); } // rời Tổng quan: đang quay dở thì cho ra kết quả luôn
   function stageInfo(d) {
     var g = game(), prizes = d.prizes || [], tiers = (JACKPOT_TIERS[g.code] || [0]).filter(function (i) { return prizes[i]; });
     var bonus = d.bonus || [], slot = slotOf(d).replace(/[()]/g, '').trim(), $i = $('#stage-info');
     if ($i.attr('data-cot') !== String(tiers.length)) {
-      $i.attr('data-cot', tiers.length).html('<div class="stage-meta"></div><div class="stage-prizes" style="--cot:' + Math.max(1, tiers.length) + '">' + tiers.map(function () {
+      $i.attr('data-cot', tiers.length).html('<div class="stage-meta"></div><div class="stage-luu"></div><div class="stage-prizes" style="--cot:' + Math.max(1, tiers.length) + '">' + tiers.map(function () {
         return '<div class="sp-the"><div class="p-name"></div><div class="p-val"><span></span><small></small></div><div class="p-win"></div></div>';
       }).join('') + '</div><p class="stage-odds"></p>');
     }
@@ -445,6 +451,7 @@
       return;
     }
     stageInfo(d);
+    if (window.VLUI.sauSanKhau) window.VLUI.sauSanKhau();
     var key = g.code + ':' + d.no;
     if (S.dropKey !== key && nen) { LC.Tron(false); LC.Dat({ khoa: g.code, max: g.max, bo: [] }); datKhay(d, true); } else if (S.dropKey !== key) { S.dropKey = key; quayKetQua(d); } else if (!dangQuay) {
       LC.Tron(false); LC.Dat({ khoa: g.code, max: g.max, bo: d.main.concat(specialPick(g) ? [] : d.bonus || []) }); datKhay(d, false);
@@ -457,9 +464,12 @@
     return ' Đã đối chiếu ' + fi(c.compared) + ' kỳ với nguồn độc lập: khớp hoàn toàn.';
   }
   // Một kỳ quay: mã kỳ, ngày, giải cao nhất, các quả bóng. Dùng ở Tổng quan, Lịch sử, Cặp số.
+  function ngayKy(d) { // "Thứ Bảy, 26/12/2026"; loại quay hai lần mỗi ngày thì thêm giờ nên viết tắt thứ cho vừa một dòng: "CN 27/12/2026, 13h"
+    var gio = slotOf(d).replace(/ \(kỳ (.+)\)/, ', $1');
+    return (gio ? 'CN T2 T3 T4 T5 T6 T7'.split(' ')[new Date(d.date + 'T00:00:00').getDay()] + ' ' : weekday(d.date) + ', ') + fdate(d.date) + esc(gio);
+  }
   function kyHtml(d, bong, phai, lop) {
-    var gio = slotOf(d).replace(/ \(kỳ (.+)\)/, ', $1'); // loại quay hai lần mỗi ngày: thêm giờ nên viết tắt thứ cho vừa một dòng
-    return '<div class="ky' + (lop ? ' ' + lop : '') + '"><div class="ky-id"><b>#' + pad5(d.no) + '</b><span>' + (gio ? 'CN T2 T3 T4 T5 T6 T7'.split(' ')[new Date(d.date + 'T00:00:00').getDay()] + ' ' : weekday(d.date) + ', ') + fdate(d.date) + esc(gio) + '</span></div><div class="ky-tien">' + phai + '</div>' + bong + '</div>';
+    return '<div class="ky' + (lop ? ' ' + lop : '') + '"><div class="ky-id"><b>#' + pad5(d.no) + '</b><span>' + ngayKy(d) + '</span></div><div class="ky-tien">' + phai + '</div>' + bong + '</div>';
   }
   function tienGiai(d) {
     var p = (d.prizes || [])[0], w = p ? toInt(p[2]) : 0;
@@ -1178,11 +1188,11 @@
   window.VLUI = {
     S: S, LEVEL: LEVEL, render: EXTRA,
     esc: esc, pad2: pad2, pad5: pad5, fi: fi, fd: fd, fpct: fpct, fprob: fprob, fdate: fdate, weekday: weekday, money: money, moneyShort: moneyShort, toInt: toInt,
-    fa: fa, MUI: MUI, ball: ball, ballsHtml: ballsHtml, kyHtml: kyHtml, head: head, badge: badge, colChart: colChart, rankList: rankList, chartW: chartW, niceStep: niceStep, heatClass: heatClass,
+    fa: fa, MUI: MUI, ball: ball, ballsHtml: ballsHtml, kyHtml: kyHtml, ngayKy: ngayKy, head: head, badge: badge, colChart: colChart, rankList: rankList, chartW: chartW, niceStep: niceStep, heatClass: heatClass,
     getJson: getJson, game: game, specialPick: specialPick, notice: notice, flash: flash, toast: toast, di: di, rerender: renderSection, khiRanh: khiRanh,
     cuTrang: function (el) { var t = T[$(el).closest('.trang').attr('data-trang')]; if (t) t.khoa = null; }, // lần mở tới phải vẽ lại trang chứa el
     icon: icon, soVe: soVe, duBao: duBao, lv: lv, term: term, qm: qm, howto: howto, openSheet: openSheet, closeSheet: closeSheet, moneyParts: moneyParts,
-    drawAt: drawAt, whenText: whenText, cdInner: cdInner
+    drawAt: drawAt, whenText: whenText, waitingDraw: waitingDraw, cdInner: cdInner, coKyMoi: coKyMoi
   };
 
   /* ============================================================ sự kiện */

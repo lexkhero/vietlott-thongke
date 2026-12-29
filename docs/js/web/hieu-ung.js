@@ -5,7 +5,7 @@
  *   VLHU.VaoTrang(view, huong)      các khối đang thấy lướt vào lần lượt từ hướng vừa đi (1: từ phải, -1: từ trái)
  *   VLHU.KeoDong(goc, dong)         kéo bảng trượt xuống để đóng
  *   VLHU.Bao(loai, html, opts)      thông báo nở ra từ tai thỏ
- *   VLHU.Cuon(el)                   cuộn tới một phần của trang
+ *   VLHU.Cuon(el, ngay)             cuộn tới một phần của trang; ngay: không trượt
  * Máy bật "Giảm chuyển động" thì mọi thứ hiện thẳng ở trạng thái cuối. */
 var VLHU = (function ($) {
   'use strict';
@@ -157,11 +157,11 @@ var VLHU = (function ($) {
     function xongMo() { d.style.overflow = ''; d.classList.remove('dang-dong'); d._dong = false; d._an = null; if (d.open) Quet(d); }
   });
 
-  // Cuộn cho el nằm ngay dưới thanh trên
-  function Cuon(el) {
+  // Cuộn cho el nằm ngay dưới thanh trên; ngay: tới luôn, không trượt
+  function Cuon(el, ngay) {
     if (!el) return;
     var tb = document.querySelector('.topbar'), le = (tb ? tb.offsetHeight : 0) + 14;
-    window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - le), behavior: rm ? 'auto' : 'smooth' });
+    window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - le), behavior: rm || ngay ? 'auto' : 'smooth' });
   }
 
   return { Quet: Quet, KhiThay: KhiThay, Cho: Cho, Nho: Nho, LatO: LatO, Bay: Bay, VaoTrang: VaoTrang, KeoDong: KeoDong, Bao: Bao, Cuon: Cuon, GiamChuyenDong: rm };
