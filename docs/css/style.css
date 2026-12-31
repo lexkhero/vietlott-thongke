@@ -153,6 +153,7 @@ button, .cell { touch-action: manipulation; }
 :root:not([data-theme="dark"]) .tabbar::before { background: linear-gradient(transparent, rgba(60, 20, 70, .10)); }
 .tabbar .ttd-nen { background: linear-gradient(transparent, var(--page) 15px); } /* chữ của trang tan dần trong khe quanh nút tròn, không lọt qua thành mẩu vụn */
 body.go-phim .tabbar, body.go-phim .ldt { display: none; } /* đang mở bàn phím: nhường chỗ cho ô nhập */
+@media (max-width: 350px) { .tabbar .ttd-lab { font-size: 10px; letter-spacing: -.2px; } } /* 6 ô trên máy nhỏ: chữ không chạm nhau */
 
 /* ---------------------------------------------------------- sân khấu */
 .stage { position: relative; margin: 0 calc(var(--le) * -1); padding: 8px var(--le) 6px; }

@@ -13,18 +13,18 @@
     { id: 'phan-tich', label: 'Phân tích', scope: true, sub: 'Số nào ra nhiều, ra ít, vắng bao lâu và máy quay có ngẫu nhiên không.' },
     { id: 'cap-so', label: 'Cặp số', scope: true, sub: 'Chọn số cho vé của bạn để xem số nào hay ra cùng nhau và bộ số đó từng trúng kỳ nào.' },
     { id: 'de-xuat', label: 'Đề xuất bộ số', scope: true, sub: 'Chọn bộ số ít người chọn để khi trúng ít phải chia. Mọi bộ số có cùng cơ hội trúng.' },
+    { id: 'lich-su', label: 'Lịch sử kết quả', scope: false, sub: 'Kết quả 60 kỳ quay gần nhất.' },
     { id: 'nhieu-ve', label: 'Tối ưu nhiều vé', scope: false, sub: 'Có một số tiền thì nên mua các vé thế nào để dễ có ít nhất một vé trúng.' },
     { id: 'kiem-chung', label: 'Kiểm chứng', scope: false, sub: 'Những gì đoán trước được, và kết quả thử từng cách chọn số trên các kỳ đã quay.' },
     { id: 'xac-suat', label: 'Xác suất & tiền thưởng', scope: false, sub: 'Cơ hội trúng từng giải, trung bình một vé nhận lại bao nhiêu và những kỳ đáng mua hơn.' },
     { id: 'the-le', label: 'Thể lệ & cách chơi', scope: false, sub: 'Cách chơi, điều kiện trúng từng giải và cơ hội trúng của từng loại vé.' },
-    { id: 'lich-su', label: 'Lịch sử kết quả', scope: false, sub: 'Kết quả 60 kỳ quay gần nhất.' },
     { id: 'thuat-ngu', label: 'Giải thích thuật ngữ', scope: false, sub: 'Các từ dùng trong ứng dụng, giải thích bằng lời thường kèm ví dụ.' }
   ];
   // Các mục trên thanh dưới cùng (điện thoại); các mục còn lại nằm trong bảng "Thêm"
-  var TAB_MAIN = [['tong-quan', 'Tổng quan'], ['phan-tich', 'Phân tích'], ['cap-so', 'Cặp số'], ['de-xuat', 'Đề xuất']];
+  var TAB_MAIN = [['tong-quan', 'Tổng quan'], ['phan-tich', 'Phân tích'], ['cap-so', 'Cặp số'], ['de-xuat', 'Đề xuất'], ['lich-su', 'Lịch sử']];
   var MORE_SUB = {
     'nhieu-ve': 'Chia một số tiền cho nhiều vé', 'kiem-chung': 'Các cách chọn số có hơn chọn bừa không', 'xac-suat': 'Cơ hội trúng và số tiền nhận lại',
-    'the-le': 'Cách chơi và bảng giải', 'lich-su': '60 kỳ quay gần nhất', 'thuat-ngu': 'Lời giải thích cho các từ khó'
+    'the-le': 'Cách chơi và bảng giải', 'thuat-ngu': 'Lời giải thích cho các từ khó'
   };
   var ICON = {
     'tong-quan': '<path d="M4 11.5 12 5l8 6.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
